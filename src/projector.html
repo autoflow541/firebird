@@ -14,13 +14,17 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
 .surface{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden}
 .surface.scene{background:radial-gradient(circle at 50% 55%,#482033,#160c12 70%)}
 .surface.grid{background-image:linear-gradient(#0f8 1px,transparent 1px),linear-gradient(90deg,#0f8 1px,transparent 1px);background-size:40px 40px;background-color:#012}
-/* Blackout wins over everything. */
-.blackout #map,.blackout .stage,.blackout #deck{display:none!important}
+/* Projector test pattern (alignment/focus/colour) — a setup overlay above the
+   look, used to align and focus the projector. Hidden by default. */
+#testpattern{position:absolute;inset:0;width:100%;height:100%;display:none;z-index:5}
+/* Blackout wins over everything, test pattern included. */
+.blackout #map,.blackout .stage,.blackout #deck,.blackout #testpattern{display:none!important}
 body.blackout{background:#000}
 </style></head><body>
 <main class="stage" id="stage"><h1 id="title">FIREBIRD</h1><p>LIVE VISUAL OUTPUT</p></main>
 <canvas id="deck"></canvas>
 <div id="map"></div>
+<canvas id="testpattern"></canvas>
 <script src="warp.js"></script>
 <script src="clips.js"></script>
 <script src="shaders.js"></script>

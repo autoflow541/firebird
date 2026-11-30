@@ -125,6 +125,103 @@ interlock and blackout).
 each pad = one clip column), and LEARN knobs/pads for lights reactivity depth, level,
 flash on/off, react-to-beat/sound/bass, fire column 1-8 and stop all clips.
 
+## Playing live (Perform view, footswitch, launch timing)
+
+Built for playing in a band: hands busy, screen six feet away, no Ableton required.
+
+**Perform view** (**PERFORM** button, or press `P`) is the stage screen. The live
+scene is huge, the scene pads are big, and the beat, BPM, MIDI, clock and projector
+status sit on one line. `Esc` or **EXIT** goes back to the console.
+
+| Key | Does |
+| --- | --- |
+| `1` `2` `3` `4` | Launch scene Intro / Heavy / Breakdown / Ambient |
+| `←` `→` | Previous / next scene (same as a footswitch) |
+| `T` | Tap tempo |
+| `D` | **The one**: make this beat beat 1 |
+| `Q` | Cycle launch timing: now / on beat / on bar |
+| `Space` or `5` | Blackout (engage only) |
+
+**Launch timing.** Set it to *on beat* or *on bar* and a scene you press is queued
+and lands on the next beat or bar line, like launch quantize in Ableton. The queued
+scene shows as a dashed pad with a countdown. Pressing the live scene cancels it.
+Your choice is remembered between sessions. It never delays blackout, and it never
+delays scenes that come from Ableton, which are already timed by the song.
+
+**Keep the grid on the band.** The beat counter runs on its own, with or without a
+transport. **TAP** sets the tempo (it uses the middle tap interval, so one late tap
+does not drag it) and lines the grid up with your last tap. **THE ONE** says "this
+is beat 1", so bar launches land with the band.
+
+**Footswitch.** In the MIDI tab, **LEARN** these targets from any pedal: *Scene next*,
+*Scene previous*, *Tap tempo*, *The one*, *Launch timing*, *Perform view*. Notes,
+CCs and Program Change all work. A CC pedal that sends 127 on press and 0 on release
+counts as one press, not two. Set a latching pedal to momentary. Rapid taps step
+relative to the queued scene, so two taps go two scenes ahead.
+
+**Blackout in Perform view.** One press (or `Space`) engages it instantly. Bringing
+the show back takes two presses within 2.5 seconds, so a stray foot or hand can't.
+`Space` always means blackout here, even when a pad has focus. MIDI can only engage
+blackout, never release it.
+
+## Phone light (your phone as a light that hears the music)
+
+The **PHONE** card in the console has a QR code. Scan it with a phone on the same
+Wi-Fi and tap **START LIGHT**: the whole screen becomes a light that shows the
+scene's colour, dims with the master, goes **black on a blackout**, and pulses on
+the beat. Use the card's **REMOTE** button for the scene-control page instead.
+
+Where the beat comes from (the **BEAT FROM** buttons on the phone):
+
+- **THE SHOW** follows the same beat clock as everything else. Wi-Fi jitter is
+  smoothed out, and a tap or THE ONE on the console re-aligns the phone too.
+- **MY MIC** makes the phone listen. It hears the tempo and each kick drum
+  ([realtime-bpm-analyzer](https://github.com/dlepaux/realtime-bpm-analyzer), Apache-2.0),
+  then locks a beat grid to those kicks. Before it finds a steady beat it flashes
+  on each kick; if the music stops it goes back to a steady light. It works with no
+  link to the show's clock at all.
+
+**Pulse** is **STEADY** (no pulsing, and the default if your phone asks for reduced
+motion), **SOFT**, or **FULL**. It never flashes more than 3 times a second at any
+tempo: above 180 BPM it flashes every 2nd beat.
+
+**The mic needs the secure link.** Phones only allow the microphone on an HTTPS page,
+so the card's link is HTTPS (port 42443, self-signed). The first time, the phone says
+the connection is not private. That is expected inside your own Wi-Fi: tap
+*Advanced*, then continue. The certificate is kept, and reused at other venues unless
+a new network address needs adding. HTTPS also keeps the phone screen awake. If
+HTTPS is off (`CONTROL_TLS: false`) the light still follows the show, but MY MIC and
+screen-awake are unavailable, and the card says so.
+
+Limits: tempo is read in the 90 to 180 BPM range, so a slow song reads at double time
+(70 BPM pulses at 140). The kick has to be audible to the phone; a quiet room or a
+phone in a pocket will not work. Mic latency differs by phone and is not calibrated.
+
+## Projector output + connection
+
+**OPEN PROJECTOR** (FIXTURES tab) puts the full-frame look, clip deck and mapped
+surfaces on the physical projector. Pick which screen is the projector in the
+**PROJECTOR SCREEN** list; the choice is saved in `firebird.projector.json`.
+
+- **Auto** uses the first screen that is not your main screen, so a plugged-in
+  projector is picked up with no setup. Choose a specific screen to pin it.
+- **FULLSCREEN** toggles fullscreen vs a windowed output (handy for testing on one
+  screen). On a real projector screen it defaults to fullscreen.
+- **Hotplug-safe:** if you open the projector before plugging it in, or the HDMI
+  drops and reconnects mid-show, Firebird re-fits the output to the right screen
+  automatically. If your chosen screen disappears it parks on the nearest screen
+  (the status line says so) instead of stranding a mis-sized window.
+- **TEST patterns** throw an alignment grid (crosshair, convergence circles, edge
+  border and live pixel resolution), a FOCUS grid, or COLOR BARS onto the
+  projector so you can focus, align and colour-check it before mapping. Blackout
+  blanks the test pattern like any other output.
+
+The projector is **not** safety state: master blackout still blanks it regardless
+of which screen it is on (`deriveOutputs` -> `projector.js`). Display ids are not
+stable across re-plugs, so the saved screen is a hint, not a guarantee. For a
+guaranteed safe frame on an app or GPU crash, use the projector's own hardware
+shutter / AV-mute (see REVIEW.md).
+
 ## Ableton Live (the clock)
 
 Firebird listens for OSC on UDP **42070** (loopback by default) and sends status
@@ -147,7 +244,16 @@ src/
   main.js        Electron: windows, OSC, Blaize TCP, token-gated control server
   renderer.js    operator console
   remote.js      phone remote (engage-only blackout, token from URL)
+  phone.html/js/css  the phone-light page (runs on a phone, not in Electron)
+  phonelinks.js  console QR + links for the phone light and remote
+  beatphase.js   lock a beat grid to heard kicks (pure, unit-tested)
+  lightmath.js   phone colours, safe pulse, show-beat follower (pure, unit-tested)
+  tls.js         self-signed HTTPS certificate for the LAN server (unit-tested)
+  perform.js     Perform (stage) view + shared tap / the-one / launch-timing actions
+  tempo.js       tap tempo (pure, unit-tested)
+  midimap.js     MIDI decode, press detection, bindings (pure, unit-tested)
   projector.js   full-screen projector output
+  displays.js    projector display selection + hotplug refit (pure, unit-tested)
   dmx.js         DMX frame builder, beat/flash limiter, ENTTEC + Art-Net framing (pure)
   dmxout.js      DMX transports (ENTTEC serial / Art-Net)
   fixtures.js    FIXTURES tab UI
@@ -155,6 +261,6 @@ src/
   shaders.js     generator library + blend/media/output GLSL
   compositor.js  WebGL2 layer compositor (projector + preview)
   deck.js        CLIPS tab UI
-test/            engine (safety), warp, soundmap, armap, clips unit tests
+test/            engine (safety), warp, soundmap, armap, clips, dmx, displays, tempo, midimap, beatphase, lightmath, tls unit tests
 vendor/Blaize_V3_PWFB  bundled Blaize Processing sketch + Max devices
 ```

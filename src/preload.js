@@ -2,9 +2,21 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("showControl", {
   command: (patch) => ipcRenderer.send("show:command", patch),
-  openProjector: () => ipcRenderer.send("projector:open"),
+  // Projector connection: open/retarget to a display, toggle fullscreen, close,
+  // and live status (which screens exist, which is live, is the picked one plugged in).
+  openProjector: (displayId) => ipcRenderer.send("projector:open", displayId),
+  moveProjector: (displayId) => ipcRenderer.send("projector:move", displayId),
+  toggleProjectorFullscreen: () => ipcRenderer.send("projector:fullscreen"),
+  closeProjector: () => ipcRenderer.send("projector:close"),
+  getProjectorStatus: () => ipcRenderer.invoke("projector:status"),
+  onProjectorStatus: (callback) => ipcRenderer.on("projector:status", (_, s) => callback(s)),
+  setProjectorTest: (kind) => ipcRenderer.send("projector:test", kind),
+  onProjectorTest: (callback) => ipcRenderer.on("projector:test", (_, kind) => callback(kind)),
   onState: (callback) => ipcRenderer.on("show:state", (_, state) => callback(state)),
   onRemoteAddress: (callback) => ipcRenderer.on("remote:address", (_, address) => callback(address)),
+  // Phone links: { remote, light, secure }. `secure` false means the phone-light mic is unavailable.
+  onPhoneLinks: (callback) => ipcRenderer.on("phone:links", (_, links) => callback(links)),
+  getPhoneLinks: () => ipcRenderer.invoke("phone:links"),
   getState: () => ipcRenderer.invoke("show:get"),
   saveShow: () => ipcRenderer.invoke("show:save"),
   loadShow: () => ipcRenderer.invoke("show:load"),

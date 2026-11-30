@@ -7,10 +7,20 @@
 
 (function () {
   const cmd = (c) => window.showControl.command(c);
+  const MM = window.FirebirdMidiMap; // pure decode / press detection (src/midimap.js)
+  const perform = (fn) => () => { const p = window.FirebirdPerform; if (p) p[fn](); };
 
-  // Learnable targets. kind "trigger" fires on a note/CC press; "value" maps a
-  // CC 0..127 to 0..100.
+  // Learnable targets. kind "trigger" fires once on a PRESS (note on, program change,
+  // or a CC crossing up through 64 — so a footswitch's release does nothing); "value"
+  // maps a CC 0..127 to 0..100.
   const TARGETS = [
+    // Playing live: step through the scenes with a foot, keep the tempo, align the bar.
+    { id: "sceneNext", label: "Scene · Next (footswitch)", kind: "trigger", fire: () => { const p = window.FirebirdPerform; if (p) p.nextScene(1); } },
+    { id: "scenePrev", label: "Scene · Previous (footswitch)", kind: "trigger", fire: () => { const p = window.FirebirdPerform; if (p) p.nextScene(-1); } },
+    { id: "tap", label: "Tap tempo", kind: "trigger", fire: perform("tap") },
+    { id: "downbeat", label: "THE ONE (set this beat as beat 1)", kind: "trigger", fire: perform("downbeat") },
+    { id: "quantize", label: "Launch timing · cycle (immediate / beat / bar)", kind: "trigger", fire: perform("cycleQuantize") },
+    { id: "perform", label: "Perform view · open / close", kind: "trigger", fire: perform("toggle") },
     { id: "sceneIntro", label: "Scene · Intro", kind: "trigger", fire: () => cmd({ action: "scene", value: "INTRO" }) },
     { id: "sceneHeavy", label: "Scene · Heavy", kind: "trigger", fire: () => cmd({ action: "scene", value: "HEAVY" }) },
     { id: "sceneBreak", label: "Scene · Breakdown", kind: "trigger", fire: () => cmd({ action: "scene", value: "BREAKDOWN" }) },
@@ -45,11 +55,15 @@
   const PUSH_FIRST = 36, PUSH_LAST = 99;
 
   let bindings = {};
-  try { bindings = JSON.parse(localStorage.getItem("firebird.midi") || "{}"); } catch {}
+  try {
+    const raw = JSON.parse(localStorage.getItem("firebird.midi") || "{}");
+    // Older saves stored { cc, number }; keep them working under the new shape.
+    for (const id of Object.keys(raw)) { const b = MM.normalizeBinding(raw[id]); if (b) bindings[id] = b; }
+  } catch {}
   let learning = null;
+  const presses = MM.makePressDetector();
 
   const save = () => localStorage.setItem("firebird.midi", JSON.stringify(bindings));
-  const keyOf = (isCC, number) => `${isCC ? "cc" : "n"}${number}`;
   const $ = (s) => document.querySelector(s);
   const setStatus = (t) => { const el = $("#midiState"); if (el) el.textContent = t; };
 
@@ -57,35 +71,37 @@
     const list = $("#midiList");
     if (!list) return;
     list.innerHTML = TARGETS.map((t) => {
-      const b = bindings[t.id];
-      const label = b ? `${b.cc ? "CC" : "Note"} ${b.number}` : "—";
+      const label = MM.label(bindings[t.id]);
       return `<div class="midi-row"><span>${t.label}</span><b class="midi-bind">${label}</b>` +
         `<button data-learn="${t.id}" class="soft${learning === t.id ? " active" : ""}">${learning === t.id ? "PRESS A CONTROL…" : "LEARN"}</button></div>`;
     }).join("");
   }
 
   function onMessage(msg) {
-    const [status, d1, d2] = msg.data;
-    const type = status & 0xf0;
-    const isCC = type === 0xb0;
-    const isNoteOn = type === 0x90 && d2 > 0;
-    if (!isCC && !isNoteOn) return;
+    const ev = MM.decode(msg.data);
+    if (!ev) return;
 
     if (learning) {
-      bindings[learning] = { cc: isCC, number: d1 };
+      const target = TARGETS.find((t) => t.id === learning);
+      // Bind on the PRESS. Ignore the release that follows the last press, and a
+      // trigger waits for the pedal to go down rather than binding to its release.
+      if (ev.type === "note" && !ev.down) return;
+      if (ev.type === "cc" && target && target.kind === "trigger" && !ev.down) return;
+      bindings[learning] = { type: ev.type, number: ev.number };
       learning = null; save(); render();
       return;
     }
-    if (padGrid && isNoteOn && d1 >= PUSH_FIRST && d1 <= PUSH_LAST) {
-      const i = d1 - PUSH_FIRST;
+    // Stateful (a CC press is reported once), so ask exactly once per message.
+    const press = presses.isPress(ev);
+    if (padGrid && ev.type === "note" && ev.down && ev.number >= PUSH_FIRST && ev.number <= PUSH_LAST) {
+      const i = ev.number - PUSH_FIRST;
       deckOp({ op: "trigger", layer: Math.floor(i / 8), col: i % 8 });
       return;
     }
     for (const t of TARGETS) {
-      const b = bindings[t.id];
-      if (!b || b.cc !== isCC || b.number !== d1) continue;
-      if (t.kind === "value") t.fire(isCC ? d2 : 127);
-      else t.fire();
+      if (!MM.matches(bindings[t.id], ev)) continue;
+      if (t.kind === "value") { if (ev.type === "cc") t.fire(ev.value); else if (press) t.fire(127); }
+      else if (press) t.fire();
     }
   }
 

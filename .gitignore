@@ -21,3 +21,7 @@ Thumbs.db
 # Per-venue clip deck (layers/clips, may reference local media paths)
 firebird.deck.json
 firebird.dmx.json
+# Per-machine projector screen choice (display ids are not portable)
+firebird.projector.json
+# LAN HTTPS certificate + private key (per machine, regenerated if missing)
+firebird.tls.json

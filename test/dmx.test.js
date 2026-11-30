@@ -160,6 +160,21 @@ test("beat clock free-runs on BPM and snaps to Ableton's beat-in-bar", () => {
   assert.strictEqual(c.pos % 4, 2);
 });
 
+test("beat clock snap: a tap makes this moment a beat, THE ONE makes it a bar line", () => {
+  const c = dmx.makeBeatClock();
+  for (let i = 0; i < 51; i++) c.tick(1 / 30, 120, 0); // 1.7 s at 120 BPM = pos 3.4
+  assert.ok(Math.abs(c.pos - 3.4) < 0.05, String(c.pos));
+  assert.strictEqual(c.snap("beat"), 3);               // nearest beat
+  c.tick(0, 120, 0);
+  assert.strictEqual(c.snap("bar"), 4);                // 3 is nearest to the bar line at 4
+  const d = dmx.makeBeatClock();
+  for (let i = 0; i < 51; i++) d.tick(1 / 30, 120, 0);
+  assert.strictEqual(d.snap("bar"), 4);                // 3.4 -> nearest bar line
+  const e = dmx.makeBeatClock();
+  for (let i = 0; i < 24; i++) e.tick(1 / 30, 120, 0); // pos 1.6
+  assert.strictEqual(e.snap("bar"), 0);                // 1.6 is closer to bar 0 than bar 4
+});
+
 test("engine: look changes allowed from anywhere, patch changes local-only", () => {
   const s = engine.initialState();
   const id = s.fixtures[0].id;

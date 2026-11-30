@@ -234,4 +234,112 @@ test("Ableton clock: internal timeline does not free-run", () => {
   assert.strictEqual(s.elapsed, before, "internal clock ran while Ableton is authoritative");
 });
 
+// --- Live-play launch quantize ---------------------------------------------
+const q = (s, mode) => engine.applyCommand(s, { action: "quantize", value: mode, source: "local" }, cfg);
+const press = (s, scene, source = "local") => engine.applyCommand(s, { action: "scene", value: scene, source }, cfg);
+
+test("quantize off (default): a scene lands instantly, nothing pending", () => {
+  const s = engine.initialState();
+  assert.strictEqual(s.quantize, "off");
+  press(s, "HEAVY");
+  assert.strictEqual(s.scene, "HEAVY");
+  assert.strictEqual(s.pending, null);
+});
+
+test("quantize beat: scene is staged, then lands on the next beat", () => {
+  const s = engine.initialState(); q(s, "beat");
+  press(s, "HEAVY");
+  assert.strictEqual(s.scene, "INTRO", "scene changed before the beat");
+  assert.deepStrictEqual(s.pending, { scene: "HEAVY" });
+  assert.strictEqual(engine.beatBoundary(s, 3), true);
+  assert.strictEqual(s.scene, "HEAVY");
+  assert.strictEqual(s.pending, null);
+  assert.strictEqual(s.blaize.preset, engine.PRESET_BY_SCENE.HEAVY, "preset must follow the launched scene");
+});
+
+test("quantize bar: waits for the bar line (beat 1), not the next beat", () => {
+  const s = engine.initialState(); q(s, "bar");
+  press(s, "AMBIENT");
+  assert.strictEqual(engine.beatBoundary(s, 2), false);
+  assert.strictEqual(engine.beatBoundary(s, 3), false);
+  assert.strictEqual(engine.beatBoundary(s, 4), false);
+  assert.strictEqual(s.scene, "INTRO");
+  assert.strictEqual(engine.beatBoundary(s, 1), true);
+  assert.strictEqual(s.scene, "AMBIENT");
+});
+
+test("a second press replaces the pending scene; pressing the live scene cancels it", () => {
+  const s = engine.initialState(); q(s, "beat");
+  press(s, "HEAVY"); press(s, "BREAKDOWN");
+  assert.deepStrictEqual(s.pending, { scene: "BREAKDOWN" });
+  press(s, "INTRO"); // INTRO is live: this is a cancel
+  assert.strictEqual(s.pending, null);
+  assert.strictEqual(engine.beatBoundary(s, 1), false);
+  assert.strictEqual(s.scene, "INTRO");
+});
+
+test("SAFETY: BLACKOUT is never quantized or queued, and the beat never releases it", () => {
+  const s = engine.initialState(); q(s, "bar");
+  press(s, "BLACKOUT");
+  assert.strictEqual(s.blackout, true, "blackout must engage instantly");
+  assert.strictEqual(s.pending, null);
+  press(s, "HEAVY"); // blackout latched: staged immediately, no queue
+  assert.strictEqual(s.scene, "HEAVY");
+  assert.strictEqual(s.pending, null);
+  engine.beatBoundary(s, 1);
+  assert.strictEqual(s.blackout, true, "a beat boundary released the latch");
+});
+
+test("a pending scene launching never releases a blackout engaged after it was staged", () => {
+  const s = engine.initialState(); q(s, "beat");
+  press(s, "HEAVY");
+  engine.applyCommand(s, { action: "blackout", value: true, source: "local" }, cfg);
+  engine.beatBoundary(s, 2);
+  assert.strictEqual(s.scene, "HEAVY");
+  assert.strictEqual(s.blackout, true);
+  assert.strictEqual(engine.deriveOutputs(s).projectorBlank, true);
+});
+
+test("Ableton (osc) scene commands are NOT delayed: the song already timed them", () => {
+  const s = engine.initialState(); q(s, "bar");
+  press(s, "BREAKDOWN", "osc");
+  assert.strictEqual(s.scene, "BREAKDOWN");
+  assert.strictEqual(s.pending, null);
+});
+
+test("the phone remote is quantized like the operator", () => {
+  const s = engine.initialState(); q(s, "beat");
+  press(s, "HEAVY", "remote");
+  assert.deepStrictEqual(s.pending, { scene: "HEAVY" });
+});
+
+test("turning quantize off never strands a staged scene", () => {
+  const s = engine.initialState(); q(s, "bar");
+  press(s, "HEAVY");
+  q(s, "off");
+  assert.strictEqual(s.scene, "HEAVY");
+  assert.strictEqual(s.pending, null);
+});
+
+test("quantize: only operator/remote may change it, and only to a known mode", () => {
+  const s = engine.initialState();
+  const log = engine.applyCommand(s, { action: "quantize", value: "beat", source: "sound" }, cfg);
+  assert.strictEqual(s.quantize, "off");
+  assert.ok(log.length, "blocked change should be logged");
+  engine.applyCommand(s, { action: "quantize", value: "osc", source: "osc" }, cfg);
+  q(s, "wobble");
+  assert.strictEqual(s.quantize, "off");
+  q(s, "bar");
+  assert.strictEqual(s.quantize, "bar");
+});
+
+test("beatBoundary tracks the beat-in-bar for the display; loading a show clears a staged scene", () => {
+  const s = engine.initialState(); q(s, "beat");
+  engine.beatBoundary(s, 3);
+  assert.strictEqual(s.pulse, 3);
+  press(s, "HEAVY");
+  engine.loadShow(s, { song: "New", bpm: 100 });
+  assert.strictEqual(s.pending, null);
+});
+
 console.log(`\n${passed} tests passed.`);

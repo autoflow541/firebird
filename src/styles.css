@@ -193,6 +193,15 @@ body.remote { padding:18px;max-width:520px;margin:auto;background:radial-gradien
 .dmx-bar select{ background:#17181e; color:#c9cad3; border:1px solid #34353e; font-size:11px; padding:6px 8px; max-width:260px; }
 .dmx-bar .chk{ text-transform:uppercase; }
 .dmx-bar [hidden]{ display:none; }
+/* Projector connection bar — same shape as the DMX bar. Status turns gold-amber
+   when the chosen screen is missing (projector unplugged), green when live. */
+.projector-bar{ display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin:0 0 14px; padding:10px 12px; background:#0e0f14; border:1px solid #262730; }
+.projector-bar label{ font-size:8px; letter-spacing:.14em; color:#9092a0; display:flex; align-items:center; gap:8px; }
+.projector-bar select{ background:#17181e; color:#c9cad3; border:1px solid #34353e; font-size:11px; padding:6px 8px; max-width:280px; }
+.projector-bar button[aria-pressed="true"]{ border-color:var(--af-gold); color:#f0d27a; background:#221b0c; }
+.projector-bar [hidden]{ display:none; }
+#projectorStatus.live{ color:var(--green); border-color:#235c48; }
+#projectorStatus.warn{ color:var(--amber); border-color:#503d20; }
 .fx-list{ display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:10px; }
 .fx-card{ background:#0e0f14; border:1px solid #262730; padding:10px 12px; display:flex; flex-direction:column; gap:9px; }
 .fx-card.unpatched{ border-style:dashed; }
@@ -213,3 +222,148 @@ body.remote { padding:18px;max-width:520px;margin:auto;background:radial-gradien
 
 .midi-pads{ display:flex; gap:10px; align-items:center; font-size:9px; letter-spacing:.14em; color:#c9cad3; margin:0 0 14px; }
 .midi-pads small{ color:#7d7f8a; letter-spacing:.04em; text-transform:none; }
+
+/* ---------------------------------------------------------------------------
+   Professional section system. Every functional area carries its own accent,
+   shown as a thin left edge on its panel, a tag dot in the header, and the
+   active-tab underline + dot — so the sections read as distinct, colour-coded
+   zones like a pro desk. Accents are DECORATIVE only (borders/dots): body text
+   stays high-contrast for WCAG AA, and the safety palette is untouched
+   (red = danger, green = online, amber = waiting).
+--------------------------------------------------------------------------- */
+.panel{ --accent:#6b6d78; }
+[data-tab="visuals"]{ --accent:#D4A017; }
+[data-tab="clips"]{ --accent:#22b8a6; }
+[data-tab="sound"]{ --accent:#3f93f0; }
+[data-tab="ableton"]{ --accent:#8e7bff; }
+[data-tab="midi"]{ --accent:#c061e0; }
+[data-tab="fixtures"]{ --accent:#e0953a; }
+[data-tab="stream"]{ --accent:#f0466a; }
+[data-tab="laser"]{ --accent:#ff3b57; }
+.timeline-panel{ --accent:#8a8d98; }
+.remote-card{ --accent:var(--green); }
+
+/* Coloured left edge + a clearer header rule turn each panel into a titled card. */
+.panel{ border-left:3px solid var(--accent); }
+.panel-head{ border-bottom:1px solid #1e1f27; padding-bottom:13px; }
+.panel-head span{ display:inline-flex; align-items:center; }
+.panel-head span::before{ content:""; width:7px; height:7px; border-radius:2px; background:var(--accent); margin-right:9px; flex:0 0 auto; }
+
+/* Tabstrip: a learnable colour map. Each tab shows a small accent dot; the
+   active tab reads bright with its section's accent underline + lit dot. */
+.tabstrip button{ display:inline-flex; align-items:center; gap:9px; }
+.tabstrip button[hidden]{ display:none; } /* keep hidden tabs (e.g. LASER until enabled) hidden */
+.tabstrip button::before{ content:""; width:6px; height:6px; border-radius:50%; background:var(--accent); opacity:.45; }
+.tabstrip button:hover::before{ opacity:.8; }
+.tabstrip button.active{ color:#f1f2f6; border-bottom-color:var(--accent); }
+.tabstrip button.active::before{ opacity:1; box-shadow:0 0 8px var(--accent); }
+
+/* Scene chips carry the colour of the look they fire (decorative edge + dot;
+   the number text stays muted so it keeps its AA contrast). */
+#scenes button[data-scene="INTRO"]{ --sc:#ee3659; }
+#scenes button[data-scene="HEAVY"]{ --sc:#f04a31; }
+#scenes button[data-scene="BREAKDOWN"]{ --sc:#856cff; }
+#scenes button[data-scene="AMBIENT"]{ --sc:#4ed6cc; }
+#scenes button[data-scene="BLACKOUT"]{ --sc:#ff3b57; }
+.scene-row button{ border-left:3px solid var(--sc); }
+.scene-row button span::before{ content:""; display:inline-block; width:7px; height:7px; border-radius:2px; background:var(--sc); margin-right:8px; vertical-align:1px; }
+.scene-row button.active{ border-color:var(--sc); box-shadow:inset 3px 0 var(--sc); background:linear-gradient(110deg,#1c1d24,#121218); }
+
+/* Phone card: QR code + link for the phone light and the phone remote. The QR sits on a
+   WHITE tile with a quiet margin so any phone camera can read it on the dark console. */
+.phone-pick{ display:flex; gap:8px; margin:0 0 12px; }
+.phone-pick .soft{ flex:1; padding:11px 10px; }
+.phone-pick .soft[aria-pressed="true"]{ border-color:var(--af-gold); color:#f0d27a; background:#221b0c; }
+.qr-tile{ background:#fff; padding:10px; width:min(100%,208px); aspect-ratio:1; margin:0 0 12px; border-radius:2px; }
+.qr{ width:100%; height:100%; }
+.qr svg{ display:block; width:100%; height:100%; }
+.phone-blurb{ margin:0 0 10px; color:#b4b7c3; font-size:11px; line-height:1.5; }
+.phone-actions{ display:flex; align-items:center; gap:12px; margin:10px 0 12px; }
+#phoneCopied{ color:#6ff0b4; font-size:11px; }
+
+/* Live-play controls in the console hero. */
+.transport{ flex-wrap:wrap; row-gap:10px; }
+.launch{ display:flex; align-items:center; gap:7px; font-size:8px; letter-spacing:.14em; color:#9092a0; }
+.launch select{ background:#17181e; color:#c9cad3; border:1px solid #34353e; font-size:11px; padding:9px; }
+.perform-open{ border-color:var(--af-gold); color:#f0d27a; background:#221b0c; }
+.scene-row button.pending{ outline:2px dashed var(--sc); outline-offset:-6px; }
+.ack{ background:#fff !important; color:#000 !important; }
+
+/* ---------------------------------------------------------------------------
+   PERFORM VIEW — the stage screen. Read from six feet away, hands full.
+   Contrast (on #06070a): body #f4f5f8 ~18:1, dim #b4b7c3 ~10:1, borders #7a7d8c
+   ~4.8:1 (WCAG 1.4.11). Scene colours are large text (>= 3:1 needed, all >= 5:1).
+   The brightest states use DARK text on a bright fill; white on #ff3b57 is only 3.5:1.
+--------------------------------------------------------------------------- */
+.perform{ --pf-bg:#06070a; --pf-fg:#f4f5f8; --pf-dim:#b4b7c3; --pf-edge:#7a7d8c; --pf-gold:#f0c348;
+  position:fixed; inset:0; z-index:100; background:var(--pf-bg); color:var(--pf-fg);
+  display:grid; grid-template-rows:auto minmax(0,1.25fr) auto minmax(0,1fr);
+  gap:clamp(10px,2vh,24px); padding:clamp(12px,2.4vh,28px) clamp(14px,2.4vw,36px); overflow:hidden; }
+.perform[hidden]{ display:none; }
+body.perform-open{ overflow:hidden; }
+.perform.is-blackout{ box-shadow:inset 0 0 0 clamp(6px,1vw,14px) #ff3b57; }
+
+.pf-top{ display:flex; align-items:center; gap:18px; }
+.pf-song{ margin:0; font-size:clamp(16px,2vw,26px); letter-spacing:.14em; text-transform:uppercase; }
+.pf-chips{ list-style:none; margin:0 0 0 auto; padding:0; display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+.pf-chip{ font-size:clamp(11px,1.1vw,15px); font-weight:800; letter-spacing:.12em; padding:7px 12px; border:1px solid var(--pf-edge); }
+.pf-chip.ok{ color:#6ff0b4; border-color:#2f8a63; }
+.pf-chip.warn{ color:#ffc24d; border-color:#9a7424; }
+.pf-chip.off{ color:var(--pf-dim); }
+.pf-exit,.pf-tool,.pf-quant button{ font:inherit; font-weight:800; letter-spacing:.1em; color:var(--pf-fg); background:#14161d; border:2px solid var(--pf-edge); cursor:pointer; }
+.pf-exit{ font-size:clamp(12px,1.2vw,16px); padding:10px 16px; }
+.perform kbd{ font:inherit; font-size:.62em; opacity:.85; margin-left:.5em; padding:2px 6px; border:1px solid currentColor; border-radius:3px; }
+
+.pf-now{ display:flex; flex-direction:column; justify-content:center; align-items:flex-start; min-height:0; }
+.pf-eyebrow{ margin:0; font-size:clamp(12px,1.3vw,18px); letter-spacing:.3em; color:var(--pf-dim); }
+.pf-scene{ font-size:min(13vw,28vh); line-height:.95; font-weight:900; letter-spacing:-.03em; color:var(--sc,#fff); max-width:100%; overflow:hidden; text-overflow:clip; white-space:nowrap; }
+.pf-next{ margin:.45em 0 0; min-height:1.3em; font-size:clamp(16px,2.2vw,32px); font-weight:800; letter-spacing:.08em; color:var(--pf-dim); }
+.pf-next.is-pending{ color:var(--pf-gold); }
+.pf-scene[data-look="INTRO"],.pf-pad[data-pad="INTRO"]{ --sc:#ee3659; }
+.pf-scene[data-look="HEAVY"],.pf-pad[data-pad="HEAVY"]{ --sc:#f04a31; }
+.pf-scene[data-look="BREAKDOWN"],.pf-pad[data-pad="BREAKDOWN"]{ --sc:#856cff; }
+.pf-scene[data-look="AMBIENT"],.pf-pad[data-pad="AMBIENT"]{ --sc:#4ed6cc; }
+.pf-scene[data-look="BLACKOUT"]{ --sc:#ff5a70; }
+
+.pf-tempo{ display:grid; grid-template-columns:auto auto 1fr; align-items:center; gap:clamp(14px,3vw,48px); }
+.pf-beats{ display:flex; gap:clamp(8px,1.4vw,18px); }
+.pf-beats i{ width:clamp(28px,4.2vw,64px); height:clamp(28px,4.2vw,64px); border-radius:50%; background:#161820; border:2px solid #5d6070; }
+.pf-beats i.on{ background:#fff; border-color:#fff; box-shadow:0 0 22px #ffffffaa; }
+.pf-beats i.one.on{ background:var(--pf-gold); border-color:var(--pf-gold); box-shadow:0 0 26px #f0c348aa; }
+.pf-bpm b{ font-size:clamp(40px,7vw,104px); font-weight:900; font-variant-numeric:tabular-nums; line-height:1; }
+.pf-bpm span{ margin-left:.6em; font-size:clamp(12px,1.3vw,18px); letter-spacing:.24em; color:var(--pf-dim); }
+.pf-tools{ justify-self:end; display:flex; gap:clamp(8px,1vw,14px); flex-wrap:wrap; align-items:stretch; }
+.pf-tool{ min-width:clamp(110px,11vw,170px); min-height:clamp(52px,8vh,84px); font-size:clamp(14px,1.6vw,22px); }
+.pf-quant{ display:flex; }
+.pf-quant button{ padding:0 clamp(12px,1.6vw,24px); font-size:clamp(13px,1.4vw,19px); }
+.pf-quant button + button{ border-left-width:0; }
+.pf-quant button[aria-pressed="true"]{ background:var(--pf-gold); color:#14120a; border-color:var(--pf-gold); }
+.pf-quant button[aria-pressed="true"] + button{ border-left-width:2px; }
+
+.pf-pads{ display:grid; grid-template-columns:repeat(4,1fr) 1.15fr; gap:clamp(8px,1.2vw,18px); min-height:0; }
+.pf-pad{ --sc:#aaa; position:relative; display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-start; gap:.25em; text-align:left;
+  padding:clamp(12px,2vh,26px); font:inherit; color:var(--pf-fg); background:#12141b; border:2px solid var(--pf-edge); border-left:10px solid var(--sc); cursor:pointer; min-height:0; }
+.pf-num{ position:absolute; top:12px; left:16px; font-size:clamp(13px,1.4vw,20px); font-weight:800; letter-spacing:.14em; color:var(--pf-dim); }
+.pf-name{ font-size:clamp(18px,2.3vw,38px); font-weight:900; letter-spacing:.02em; overflow-wrap:break-word; }
+.pf-sub{ font-size:clamp(12px,1.25vw,18px); letter-spacing:.1em; color:var(--pf-dim); text-transform:uppercase; }
+.pf-pad.live{ background:#1f222c; border-color:var(--sc); box-shadow:inset 0 0 0 3px var(--sc); }
+.pf-pad.pending{ border-style:dashed; animation:pfPending 1.2s ease-in-out infinite; }
+@keyframes pfPending{ 50%{ box-shadow:inset 0 0 0 7px var(--sc); } }
+.pf-black{ --sc:#ff3b57; background:#1b0a0f; border-color:#c4344a; }
+.pf-black.engaged{ background:#ff5a70; border-color:#ff5a70; color:#1a0509; }
+.pf-black.engaged .pf-num,.pf-black.engaged .pf-sub{ color:#1a0509; }
+.pf-black.armed{ background:var(--pf-gold); border-color:var(--pf-gold); color:#1a1204; }
+.pf-black.armed .pf-num,.pf-black.armed .pf-sub{ color:#1a1204; }
+
+@media (prefers-reduced-motion: reduce){ .pf-pad.pending{ animation:none; box-shadow:inset 0 0 0 5px var(--sc); } }
+@media (max-width:900px){
+  .perform{ grid-template-rows:auto auto auto 1fr; overflow-y:auto; }
+  .pf-tempo{ grid-template-columns:1fr; justify-items:start; }
+  .pf-tools{ justify-self:start; }
+  .pf-pads{ grid-template-columns:repeat(2,1fr); }
+  .pf-chips{ margin-left:0; justify-content:flex-start; }
+}
+
+/* Consistent button affordance across the console. */
+.soft{ transition:border-color .12s, color .12s, background .12s; }
+.soft:hover{ border-color:#52535e; color:#e8e9ee; }

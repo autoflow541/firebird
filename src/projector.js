@@ -75,9 +75,11 @@ function renderMapping() {
   mirrors = [];
   const W = window.innerWidth, H = window.innerHeight;
   for (const surface of mapping.surfaces) {
-    if (!surface.corners || surface.corners.length !== 4) continue;
+    const shape = surface.shape || "quad";
+    const needCorners = shape === "triangle" ? 3 : 4;
+    if (!surface.corners || surface.corners.length < needCorners) continue;
     const el = document.createElement("div");
-    el.className = "surface " + (surface.source || "solid");
+    el.className = "surface s-" + shape + " " + (surface.source || "solid");
     el.style.width = W + "px";
     el.style.height = H + "px";
     el.style.opacity = surface.opacity == null ? 1 : surface.opacity;
@@ -99,7 +101,19 @@ function renderMapping() {
       mirrors.push({ canvas: c, ctx: c.getContext("2d") });
     }
     const px = surface.corners.map((c) => ({ x: c.x * W, y: c.y * H })); // normalized -> px
-    el.style.transform = window.FirebirdWarp.matrix3dFor(W, H, px);
+    // Triangle = exact affine (3 points); quad/circle = perspective homography.
+    el.style.transform = shape === "triangle"
+      ? window.FirebirdWarp.affineFor(W, H, px)
+      : window.FirebirdWarp.matrix3dFor(W, H, px.slice(0, 4));
+    // Shape mask (triangle/ellipse) clips the content before the warp.
+    const clip = window.FirebirdWarp.clipPathFor(shape);
+    if (clip !== "none") { el.style.clipPath = clip; el.style.webkitClipPath = clip; }
+    // Soft-edge blend for overlapping projectors.
+    const mask = window.FirebirdWarp.blendMask(surface.blend);
+    if (mask !== "none") {
+      el.style.maskImage = mask; el.style.webkitMaskImage = mask;
+      el.style.maskComposite = "intersect"; el.style.webkitMaskComposite = "source-in";
+    }
     map.appendChild(el);
   }
   syncOutput();
@@ -135,4 +149,63 @@ if (window.showControl.onDeck) {
   });
 }
 if (window.showControl.onAudio) window.showControl.onAudio((f) => compositor && compositor.setAudio(f));
-window.addEventListener("resize", () => { sizeCompositor(); renderMapping(); });
+
+// --- Projector test pattern -----------------------------------------------
+// A setup overlay for aligning, focusing and colour-checking the projector once
+// it is connected. "grid" = alignment grid + crosshair + corner markers + a bold
+// edge border (confirms the whole panel is lit, no overscan) + the live pixel
+// resolution. "focus" = a finer grid. "bars" = colour bars + a greyscale ramp.
+// Blackout blanks it like everything else (CSS .blackout #testpattern).
+const testCanvas = document.querySelector("#testpattern");
+const tctx = testCanvas ? testCanvas.getContext("2d") : null;
+let testKind = "none";
+
+function sizeTest() { if (testCanvas) { testCanvas.width = window.innerWidth; testCanvas.height = window.innerHeight; } }
+
+function drawTestBars(W, H) {
+  const cols = ["#ffffff", "#ffff00", "#00ffff", "#00ff00", "#ff00ff", "#ff0000", "#0000ff", "#101010"];
+  const bw = W / cols.length;
+  cols.forEach((c, i) => { tctx.fillStyle = c; tctx.fillRect(i * bw, 0, Math.ceil(bw), H * 0.72); });
+  const steps = 11, sw = W / steps;
+  for (let i = 0; i < steps; i++) { const v = Math.round((i / (steps - 1)) * 255); tctx.fillStyle = `rgb(${v},${v},${v})`; tctx.fillRect(i * sw, H * 0.72, Math.ceil(sw), H * 0.28); }
+}
+
+function drawTest() {
+  if (!tctx) return;
+  testCanvas.style.display = testKind === "none" ? "none" : "block";
+  if (testKind === "none") return;
+  const W = testCanvas.width, H = testCanvas.height;
+  tctx.clearRect(0, 0, W, H);
+  if (testKind === "bars") { drawTestBars(W, H); return; }
+  const cell = testKind === "focus" ? 25 : 50;
+  tctx.fillStyle = "#000"; tctx.fillRect(0, 0, W, H);
+  tctx.strokeStyle = "#1f6f4a"; tctx.lineWidth = 1; tctx.beginPath();
+  for (let x = 0; x <= W; x += cell) { tctx.moveTo(x + 0.5, 0); tctx.lineTo(x + 0.5, H); }
+  for (let y = 0; y <= H; y += cell) { tctx.moveTo(0, y + 0.5); tctx.lineTo(W, y + 0.5); }
+  tctx.stroke();
+  tctx.strokeStyle = "#39d98a"; tctx.lineWidth = 2; tctx.beginPath();
+  tctx.moveTo(W / 2, 0); tctx.lineTo(W / 2, H); tctx.moveTo(0, H / 2); tctx.lineTo(W, H / 2); tctx.stroke();
+  const r = Math.min(W, H);
+  tctx.beginPath(); tctx.arc(W / 2, H / 2, r * 0.25, 0, Math.PI * 2); tctx.stroke();
+  tctx.beginPath(); tctx.arc(W / 2, H / 2, r * 0.4, 0, Math.PI * 2); tctx.stroke();
+  tctx.strokeStyle = "#f0c020"; tctx.lineWidth = 3; tctx.strokeRect(1.5, 1.5, W - 3, H - 3);
+  const L = r * 0.08;
+  tctx.strokeStyle = "#fff"; tctx.lineWidth = 4; tctx.beginPath();
+  [[6, 6, 1, 1], [W - 6, 6, -1, 1], [6, H - 6, 1, -1], [W - 6, H - 6, -1, -1]].forEach(([cx, cy, sx, sy]) => {
+    tctx.moveTo(cx, cy); tctx.lineTo(cx, cy + sy * L);
+    tctx.moveTo(cx, cy); tctx.lineTo(cx + sx * L, cy);
+  });
+  tctx.stroke();
+  if (testKind !== "focus") {
+    tctx.fillStyle = "#fff"; tctx.font = "bold 20px Consolas,monospace"; tctx.textAlign = "center";
+    tctx.fillText("FIREBIRD ALIGNMENT", W / 2, H / 2 - 14);
+    tctx.fillText(W + " × " + H, W / 2, H / 2 + 28);
+  }
+}
+
+if (window.showControl.onProjectorTest) {
+  window.showControl.onProjectorTest((kind) => { testKind = kind || "none"; sizeTest(); drawTest(); });
+}
+sizeTest();
+
+window.addEventListener("resize", () => { sizeCompositor(); renderMapping(); sizeTest(); drawTest(); });

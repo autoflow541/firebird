@@ -183,6 +183,13 @@
         }
         return pos;
       },
+      // Re-phase the grid to a human: "beat" = this moment IS a beat (tap tempo),
+      // "bar" = this moment is the downbeat, beat 1 ("THE ONE"). Snaps to the nearest
+      // beat / bar line so the grid follows the band rather than the laptop.
+      snap(mode) {
+        pos = mode === "bar" ? Math.round(pos / 4) * 4 : Math.round(pos);
+        return pos;
+      },
       get pos() { return pos; }
     };
   }

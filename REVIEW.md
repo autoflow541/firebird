@@ -98,11 +98,18 @@ The bones are right: local-first, Ableton-as-clock intent, laser held off.
   blackout depends on Windows + Electron + Blaize + the network being alive. A
   live show needs a blackout that works when they are **not** — a physical DMX
   grand-master to zero, or a dimmer/relay kill, independent of Firebird.
+- **[FIXED] Projector connection/display handling.** The operator picks which
+  screen is the projector (saved in `firebird.projector.json`); `src/displays.js`
+  (pure, unit-tested) chooses it, and `main.js` listens to `screen` add/remove/
+  metrics events to re-fit the output when the projector is plugged in, unplugged,
+  or changes mode mid-show. A vanished screen parks on the nearest one instead of
+  stranding a window. Still not safety state: blackout blanks the projector
+  regardless of the screen.
 - **[TODO — CRITICAL BEFORE HARDWARE] Projector "blank" is a black window, not a
-  shutter.** A crashed app or GPU glitch can leave the projector showing a frozen
-  frame or the desktop. For anything bright/close, use the projector's own
-  shutter/AV-mute on a hardware control, and blank via a matte/dowser you can
-  reach.
+  shutter.** Software can pick and follow the display, but a crashed app or GPU
+  glitch can still leave the projector showing a frozen frame or the desktop. For
+  anything bright/close, use the projector's own shutter/AV-mute on a hardware
+  control, and blank via a matte/dowser you can reach.
 - **[TODO — CRITICAL BEFORE HARDWARE] Strobe safety.** Strobe is operator-settable
   0–100 with no rate clamp. Add a max-Hz clamp and a "no strobe" master for
   photosensitive-epilepsy safety before any real strobe fixture is attached.
@@ -212,7 +219,9 @@ The only cloud dependency is a static marketing page. The show never waits on it
 6. **[TODO]** Hardware grand-master / blackout independent of Firebird.
 7. **[TODO]** Laser: physical interlock + e-stop + zone verification by a
    laser-safety officer; only then set `LASER_ENABLED`.
-8. **[TODO]** Projector hardware shutter/AV-mute; verified safe frame on crash.
+8. **[PARTIAL]** Projector display selection + hotplug re-fit done (`src/displays.js`,
+   `firebird.projector.json`). Still TODO: hardware shutter/AV-mute; verified safe
+   frame on crash.
 9. **[TODO]** Show file: save/load cues, scenes, fixture patch, presets.
 10. **[TODO]** Full run-through with Ableton driving, plus a "cold restart mid-show"
     drill (kill and relaunch Firebird; confirm it recovers to safe state).

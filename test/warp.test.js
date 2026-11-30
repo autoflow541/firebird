@@ -47,4 +47,41 @@ test("matrix3dFor returns a well-formed matrix3d string", () => {
   assert.ok(nums.every((n) => Number.isFinite(n)), "matrix3d has non-finite entries");
 });
 
+test("affineFor: triangle corners land exactly on the 3 destination points", () => {
+  // local (0,0),(w,0),(0,h) -> d0,d1,d2; verify by re-applying the matrix math.
+  const w = 1920, h = 1080;
+  const dst = [{ x: 200, y: 120 }, { x: 1600, y: 300 }, { x: 400, y: 950 }];
+  const s = warp.affineFor(w, h, dst);
+  const [a, b, c, d, e, f] = s.slice(7, -1).split(",").map(Number);
+  const map = (x, y) => [a * x + c * y + e, b * x + d * y + f];
+  const corners = [[0, 0], [w, 0], [0, h]];
+  corners.forEach(([x, y], i) => {
+    const [px, py] = map(x, y);
+    near(px, dst[i].x, 1e-6); near(py, dst[i].y, 1e-6);
+  });
+});
+
+test("clipPathFor maps each shape to the right CSS clip", () => {
+  assert.strictEqual(warp.clipPathFor("quad"), "none");
+  assert.strictEqual(warp.clipPathFor("triangle"), "polygon(0 0, 100% 0, 0 100%)");
+  assert.strictEqual(warp.clipPathFor("circle"), "ellipse(50% 50% at 50% 50%)");
+  assert.strictEqual(warp.clipPathFor(undefined), "none");
+});
+
+test("blendMask: no feather => none; a left feather fades only the left edge", () => {
+  assert.strictEqual(warp.blendMask({ l: 0, r: 0, t: 0, b: 0 }), "none");
+  assert.strictEqual(warp.blendMask(null), "none");
+  const m = warp.blendMask({ l: 0.2 });
+  assert.ok(m.includes("to right"), "has a horizontal gradient");
+  assert.ok(m.includes("#000 20%"), "left feather reaches full at 20%");
+  assert.ok(m.includes("#000 100%"), "right edge stays opaque to 100%");
+});
+
+test("blendMask clamps feather to a sane 0..0.5", () => {
+  const m = warp.blendMask({ l: 5, r: -3 });
+  assert.ok(m.includes("#000 50%"), "oversized left feather clamps to 50%");
+  assert.strictEqual(warp.clampFrac(5), 0.5);
+  assert.strictEqual(warp.clampFrac(-1), 0);
+});
+
 console.log(`\n${passed} tests passed.`);

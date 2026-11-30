@@ -1,6 +1,5 @@
 const command = (action, value, extra = {}) => window.showControl.command({ action, value, ...extra });
 let state;
-let taps = [];
 
 const formatTime = (seconds) => {
   const minutes = Math.floor(seconds / 60);
@@ -38,7 +37,9 @@ function render(next) {
   document.querySelector("#showName").textContent = next.song;
   renderTimeline(next.cues, total);
   document.querySelectorAll("[data-scene]").forEach((button) => button.classList.toggle("active", button.dataset.scene === next.scene));
-  document.querySelectorAll("#beats i").forEach((beat, index) => beat.classList.toggle("on", index + 1 === next.beat && next.playing));
+  // Free-running beat-in-bar: keeps counting with no transport, so you can see the
+  // grid you are launching scenes against (it follows Ableton when connected).
+  document.querySelectorAll("#beats i").forEach((beat, index) => beat.classList.toggle("on", index + 1 === (next.pulse || next.beat)));
   document.querySelectorAll(".cue").forEach((cue, index) => cue.classList.toggle("current", index === next.cueIndex));
   renderLaser(next.laser);
 }
@@ -93,7 +94,49 @@ document.querySelector("#blackout").onclick = () => command("blackout", !state.b
 document.querySelector("#cueBack").onclick = () => command("stepCue", -1);
 document.querySelector("#cueGo").onclick = () => command("stepCue", 1);
 document.querySelector("#play").onclick = () => command("togglePlay");
-document.querySelector("#projector").onclick = () => window.showControl.openProjector();
+// --- Projector connection -------------------------------------------------
+const projectorSelect = document.querySelector("#projectorDisplay");
+const projectorStatusEl = document.querySelector("#projectorStatus");
+const projectorFullBtn = document.querySelector("#projectorFull");
+const projectorCloseBtn = document.querySelector("#projectorClose");
+const projectorOpenBtn = document.querySelector("#projector");
+const projectorTestSelect = document.querySelector("#projectorTest");
+
+projectorOpenBtn.onclick = () => window.showControl.openProjector(projectorSelect.value);
+projectorCloseBtn.onclick = () => window.showControl.closeProjector();
+projectorFullBtn.onclick = () => window.showControl.toggleProjectorFullscreen();
+projectorTestSelect.onchange = () => window.showControl.setProjectorTest(projectorTestSelect.value);
+// Retarget a live projector the moment the operator picks a different screen
+// ("" = Auto, which un-pins the saved screen).
+projectorSelect.onchange = () => window.showControl.moveProjector(projectorSelect.value);
+
+function renderProjectorStatus(s) {
+  if (!s) return;
+  // Rebuild the screen list, preserving the operator's "Auto" + chosen value.
+  const want = s.displayId == null ? "" : String(s.displayId);
+  projectorSelect.innerHTML = '<option value="">Auto (first extra screen)</option>' +
+    s.displays.map((d) => `<option value="${d.id}">${d.label}${d.current ? " • LIVE" : ""}</option>`).join("");
+  projectorSelect.value = want;
+  projectorOpenBtn.textContent = s.open ? "RE-OPEN ↗" : "OPEN PROJECTOR ↗";
+  projectorCloseBtn.hidden = !s.open;
+  if (s.test != null && projectorTestSelect.value !== s.test) projectorTestSelect.value = s.test;
+  projectorFullBtn.setAttribute("aria-pressed", String(!!s.fullscreen));
+  projectorStatusEl.classList.remove("live", "warn");
+  if (!s.open) {
+    const n = s.displays.length;
+    projectorStatusEl.textContent = n > 1 ? `PROJECTOR OFF · ${n} screens` : "PROJECTOR OFF · 1 screen";
+  } else if (s.displayId != null && !s.targetConnected) {
+    projectorStatusEl.classList.add("warn");
+    projectorStatusEl.textContent = "CHOSEN SCREEN UNPLUGGED · parked on nearest";
+  } else {
+    projectorStatusEl.classList.add("live");
+    const live = s.displays.find((d) => d.current);
+    projectorStatusEl.textContent = `LIVE · ${live ? live.label : "projector"}${s.fullscreen ? " · fullscreen" : " · windowed"}`;
+  }
+}
+if (window.showControl.onProjectorStatus) window.showControl.onProjectorStatus(renderProjectorStatus);
+if (window.showControl.getProjectorStatus) window.showControl.getProjectorStatus().then(renderProjectorStatus).catch(() => {});
+
 document.querySelector("#mapEditor").onclick = () => window.showControl.openMapping();
 document.querySelector("#arTrack").onclick = () => window.FirebirdAR && window.FirebirdAR.toggle();
 document.querySelector("#arFilter").onclick = () => window.showControl.openArFilter();
@@ -150,14 +193,8 @@ document.querySelector("#capture").onclick = async () => {
 window.showControl.onObsStatus(renderObs);
 window.showControl.getObsStatus().then(renderObs);
 window.showControl.getStreamUrl().then((url) => (document.querySelector("#streamUrl").textContent = url));
-document.querySelector("#tap").onclick = () => {
-  const now = performance.now();
-  taps = [...taps.filter((tap) => now - tap < 3000), now].slice(-5);
-  if (taps.length > 1) {
-    const gaps = taps.slice(1).map((tap, index) => tap - taps[index]);
-    command("bpm", Math.round(60000 / (gaps.reduce((a, b) => a + b, 0) / gaps.length)));
-  }
-};
+// TAP / THE ONE / launch timing live in perform.js so the console buttons, the
+// Perform view, the keyboard and MIDI all share one implementation.
 window.addEventListener("keydown", (event) => {
   // Spacebar is an ENGAGE-only panic: it can slam blackout on but never release
   // it. Releasing is a deliberate click on the blackout button. This prevents a
@@ -169,5 +206,4 @@ window.addEventListener("keydown", (event) => {
 });
 setInterval(() => document.querySelector("#clock").textContent = new Date().toLocaleTimeString("en-US", { hour12: false }), 1000);
 window.showControl.onState(render);
-window.showControl.onRemoteAddress((address) => document.querySelector("#remoteAddress").textContent = address);
 window.showControl.getState().then(render);

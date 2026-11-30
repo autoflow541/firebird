@@ -13,12 +13,23 @@ for MadMapper.)
 
 ## Workflow
 1. **Load a photo** shot from as close to the **projector lens** as possible.
-2. **+ Surface**, then drag its **4 corners** onto a real surface in the photo.
-   Arrow keys nudge the whole surface (Shift = bigger steps) for fine alignment.
+2. **+ Surface**, pick its **shape**, then drag its corners onto a real surface in
+   the photo. Arrow keys nudge the whole surface (Shift = bigger steps).
 3. Pick a **source** and set **opacity**. **Duplicate** to repeat a surface.
    **Preview** hides the handles for a clean look.
 4. **Save → Projector.** Because the photo is from the projector's view, what you
    outline is what lands on the wall — then fine-tune against the live projection.
+
+## Shapes
+- **Quad** — 4-corner perspective (homography) warp. The default.
+- **Triangle** — 3-corner exact affine map. For triangular set pieces / gobos.
+- **Circle** — an ellipse inscribed in the 4-corner box, warped with the box, so a
+  circle seen at an angle projects as the right ellipse.
+
+## Edge blend (overlapping projectors)
+Each surface has **BLEND** feather sliders for its left/right/top/bottom edges
+(0–50%). Feather the shared edge on each of two overlapping projectors and the
+seam sums back to full brightness — soft-edge blending without extra hardware.
 
 Mapping is saved to `firebird.mapping.json` (git-ignored, per venue) and pushed to
 the projector live. With no surfaces, the projector shows the full-frame look.
@@ -40,7 +51,8 @@ the **depth-FX sketch's** output (it renders nothing in Firebird's own projector
 window); solid/scene/grid surfaces render in Firebird's projector window.
 
 ## Under the hood
-- `src/warp.js` — corner-pin homography → CSS `matrix3d` (unit-tested, 4 tests).
-- `src/projector.js` — renders each surface corner-pinned + per-surface opacity.
+- `src/warp.js` — corner-pin homography (`matrix3d`), triangle affine (`matrix`),
+  shape clip-paths and edge-blend masks (pure, unit-tested — 8 tests).
+- `src/projector.js` — renders each surface with its warp, shape clip and blend.
 - Not runtime-tested against a real projector here — verify on the rig.
-- Next tier: mesh/bezier warp for curved surfaces; masking; image/video sources.
+- Next tier: mesh/bezier warp for curved surfaces; image masks; image/video sources.
