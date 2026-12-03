@@ -215,6 +215,27 @@ surfaces on the physical projector. Pick which screen is the projector in the
   border and live pixel resolution), a FOCUS grid, or COLOR BARS onto the
   projector so you can focus, align and colour-check it before mapping. Blackout
   blanks the test pattern like any other output.
+- **Screens are named** by the monitor's own name (for example
+  `Display 2 · EPSON PJ · 1920×1080`), so you can tell the projector from a monitor.
+
+### Projector plugged in but not showing up
+
+Windows only gives a projector its own screen in **Extend** mode. In **Duplicate**
+(often the default when a projector is plugged in) it just copies your main screen,
+and Firebird sees one screen. When Firebird sees only one screen, it asks Windows
+directly (`src/winscreens.js`, the same display API the Win+P panel uses) and the
+FIXTURES tab says which case you are in:
+
+| What the console says | What it means | Fix |
+| --- | --- | --- |
+| PROJECTOR IS MIRRORING | Windows sees the projector but is on Duplicate | Click **SWITCH TO EXTEND**, or press Win + P and pick Extend |
+| PROJECTOR IS OFF IN WINDOWS | Windows sees it but uses one screen only | Click **SWITCH TO EXTEND** |
+| WINDOWS DOES NOT SEE A PROJECTOR | No signal from the PC reaches it | Use a graphics-card port (not the motherboard HDMI), set the projector input, try another cable, then **DISPLAY SETTINGS** > Detect |
+
+It re-checks every few seconds while only one screen is visible, so plugging the
+projector in or switching modes updates the console by itself. **RESCAN** checks now.
+SWITCH TO EXTEND only runs when the operator clicks it on the show computer (never
+from the phone remote), and your screens blink once while Windows switches.
 
 The projector is **not** safety state: master blackout still blanks it regardless
 of which screen it is on (`deriveOutputs` -> `projector.js`). Display ids are not
@@ -254,6 +275,7 @@ src/
   midimap.js     MIDI decode, press detection, bindings (pure, unit-tested)
   projector.js   full-screen projector output
   displays.js    projector display selection + hotplug refit (pure, unit-tested)
+  winscreens.js  asks Windows which monitors are connected; Duplicate to Extend
   dmx.js         DMX frame builder, beat/flash limiter, ENTTEC + Art-Net framing (pure)
   dmxout.js      DMX transports (ENTTEC serial / Art-Net)
   fixtures.js    FIXTURES tab UI

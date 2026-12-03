@@ -101,6 +101,95 @@ const projectorFullBtn = document.querySelector("#projectorFull");
 const projectorCloseBtn = document.querySelector("#projectorClose");
 const projectorOpenBtn = document.querySelector("#projector");
 const projectorTestSelect = document.querySelector("#projectorTest");
+const projectorHelp = document.querySelector("#projectorHelp");
+const projectorHelpTitle = document.querySelector("#projectorHelpTitle");
+const projectorHelpBody = document.querySelector("#projectorHelpBody");
+const projectorHelpSteps = document.querySelector("#projectorHelpSteps");
+const projectorHelpNote = document.querySelector("#projectorHelpNote");
+const projectorExtendBtn = document.querySelector("#projectorExtend");
+const projectorRescanBtn = document.querySelector("#projectorRescan");
+projectorRescanBtn.onclick = () => {
+  const sc = window.showControl;
+  const p = sc.rescanScreens ? sc.rescanScreens() : sc.getProjectorStatus ? sc.getProjectorStatus() : null;
+  if (p) p.then(renderProjectorStatus).catch(() => {});
+};
+document.querySelector("#projectorWinSettings").onclick = () => window.showControl.openDisplaySettings && window.showControl.openDisplaySettings();
+projectorExtendBtn.onclick = async () => {
+  if (!window.showControl.extendDesktop) return;
+  projectorExtendBtn.disabled = true;
+  projectorExtendBtn.textContent = "SWITCHING...";
+  projectorHelpNote.textContent = "";
+  let result = null;
+  try { result = await window.showControl.extendDesktop(); } catch { result = null; }
+  projectorExtendBtn.disabled = false;
+  projectorExtendBtn.textContent = "SWITCH TO EXTEND";
+  if (result && result.ok) {
+    projectorHelpNote.textContent = "";
+    projectorSelect.focus(); // the help panel hides once 2 screens exist, so keep focus somewhere useful
+  } else {
+    projectorHelpNote.textContent = "Windows did not switch. Use the step below instead.";
+  }
+};
+
+// Plain-language help for "only one screen", based on what Windows itself reports.
+// Monitor names come from the hardware, so they are only ever set as text.
+const PROJECTOR_HELP = {
+  duplicate: {
+    status: "PROJECTOR IS MIRRORING · switch to Extend",
+    title: "The projector is copying your main screen.",
+    body: (names) => `Windows sees ${names} but is set to Duplicate. Switch to Extend to give the projector its own screen. Your screens will blink once.`,
+    steps: ["If the button does not work, press Win + P and pick Extend."],
+    extend: true
+  },
+  "one-only": {
+    status: "PROJECTOR IS OFF IN WINDOWS · switch to Extend",
+    title: "The projector is plugged in but Windows is only using one screen.",
+    body: (names) => `Windows sees ${names} but only shows one of them. Switch to Extend to use both. Your screens will blink once.`,
+    steps: ["If the button does not work, press Win + P and pick Extend."],
+    extend: true
+  },
+  "not-seen": {
+    status: "WINDOWS DOES NOT SEE A PROJECTOR",
+    title: "Windows does not see the projector.",
+    body: (names) => `Windows only sees ${names}. No signal is reaching the projector yet, so this is the cable, port or projector, not Firebird.`,
+    steps: [
+      "Plug into a port on the graphics card. On a PC with a graphics card, the HDMI port on the motherboard usually does nothing.",
+      "Turn the projector on and set its input to the port you used (HDMI 1 or HDMI 2).",
+      "Push the cable all the way in, or try another cable. Long or cheap HDMI cables often fail at 1080p.",
+      "Using a USB-C adapter? The USB-C port must support video (look for a DisplayPort or Thunderbolt mark).",
+      "Still nothing? Open display settings, press Detect, then press RESCAN here."
+    ],
+    extend: false
+  },
+  unknown: {
+    status: "NO PROJECTOR SCREEN FOUND",
+    title: "Only one screen found.",
+    body: () => "The projector has to be its own screen, not a copy of this one.",
+    steps: [],
+    extend: false
+  }
+};
+function unknownSteps(platform) {
+  if (platform === "darwin") return ["Open System Settings, then Displays, and turn off mirroring.", "Turn the projector on and set its input to the port you used.", "Then press RESCAN here."];
+  return ["Press Win + P and pick Extend. On Duplicate the projector only copies your main screen.", "Plug into a port on the graphics card, not the motherboard.", "Turn the projector on and set its input to the port you used (HDMI 1 or HDMI 2).", "Still nothing? Open display settings, press Detect, then press RESCAN here."];
+}
+function listNames(names) {
+  if (!names || !names.length) return "one screen";
+  if (names.length === 1) return names[0];
+  return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+}
+function renderProjectorHelp(s, single) {
+  projectorHelp.hidden = !single;
+  if (!single) { projectorHelpNote.textContent = ""; return null; }
+  const check = s.check && PROJECTOR_HELP[s.check.state] ? s.check : { state: "unknown", names: [] };
+  const help = PROJECTOR_HELP[check.state];
+  projectorHelpTitle.textContent = help.title;
+  projectorHelpBody.textContent = help.body(listNames(check.names));
+  projectorExtendBtn.hidden = !(help.extend && check.canExtend);
+  const steps = check.state === "unknown" ? unknownSteps(s.platform) : help.steps;
+  projectorHelpSteps.replaceChildren(...steps.map((t) => { const li = document.createElement("li"); li.textContent = t; return li; }));
+  return help;
+}
 
 projectorOpenBtn.onclick = () => window.showControl.openProjector(projectorSelect.value);
 projectorCloseBtn.onclick = () => window.showControl.closeProjector();
@@ -122,9 +211,15 @@ function renderProjectorStatus(s) {
   if (s.test != null && projectorTestSelect.value !== s.test) projectorTestSelect.value = s.test;
   projectorFullBtn.setAttribute("aria-pressed", String(!!s.fullscreen));
   projectorStatusEl.classList.remove("live", "warn");
-  if (!s.open) {
-    const n = s.displays.length;
-    projectorStatusEl.textContent = n > 1 ? `PROJECTOR OFF · ${n} screens` : "PROJECTOR OFF · 1 screen";
+  // One screen means the OS is not giving the projector its own screen (Duplicate mode,
+  // wrong port, projector off). Say what to do instead of just "1 screen".
+  const single = s.displays.length < 2;
+  const help = renderProjectorHelp(s, single);
+  if (single) {
+    projectorStatusEl.classList.add("warn");
+    projectorStatusEl.textContent = s.open ? "ONLY 1 SCREEN · output is on your main screen" : help.status;
+  } else if (!s.open) {
+    projectorStatusEl.textContent = `PROJECTOR OFF · ${s.displays.length} screens`;
   } else if (s.displayId != null && !s.targetConnected) {
     projectorStatusEl.classList.add("warn");
     projectorStatusEl.textContent = "CHOSEN SCREEN UNPLUGGED · parked on nearest";

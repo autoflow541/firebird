@@ -42,9 +42,11 @@
       const w = Math.round((d.bounds && d.bounds.width) || 0);
       const h = Math.round((d.bounds && d.bounds.height) || 0);
       const primary = idEq(d.id, primaryId);
+      // Electron's Display.label is the monitor's own name from the OS ("EPSON PJ").
+      const name = d.label && String(d.label).trim() ? ` · ${String(d.label).trim()}` : "";
       return {
         id: d.id,
-        label: `Display ${i + 1} · ${w}×${h}${primary ? " · main screen" : ""}`,
+        label: `Display ${i + 1}${name} · ${w}×${h}${primary ? " · main screen" : ""}`,
         width: w,
         height: h,
         primary,

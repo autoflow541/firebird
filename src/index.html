@@ -134,7 +134,19 @@
         <button id="projectorFull" class="soft" aria-pressed="false">FULLSCREEN</button>
         <label>TEST <select id="projectorTest" aria-label="Projector test pattern"><option value="none">OFF</option><option value="grid">ALIGN GRID</option><option value="focus">FOCUS</option><option value="bars">COLOR BARS</option></select></label>
         <button id="projectorClose" class="soft" hidden>CLOSE</button>
+        <button id="projectorRescan" class="soft" aria-label="Rescan screens">&#8635; RESCAN</button>
         <span id="projectorStatus" class="bridge-status" role="status" aria-live="polite">PROJECTOR OFF</span>
+      </div>
+      <!-- Filled in by renderer.js from what Windows reports (see src/winscreens.js). -->
+      <div id="projectorHelp" class="proj-help" hidden>
+        <p id="projectorHelpTitle" class="proj-help-title"></p>
+        <p id="projectorHelpBody"></p>
+        <div class="proj-help-actions">
+          <button id="projectorExtend" class="proj-extend" type="button" hidden>SWITCH TO EXTEND</button>
+          <button id="projectorWinSettings" class="soft" type="button">DISPLAY SETTINGS</button>
+        </div>
+        <p id="projectorHelpNote" class="proj-help-note" role="status" aria-live="polite"></p>
+        <ol id="projectorHelpSteps"></ol>
       </div>
       <div class="dmx-bar">
         <label>DMX OUTPUT <select id="dmxOutput"><option value="none">OFF</option><option value="enttec">ENTTEC USB Pro</option><option value="artnet">Art-Net node</option></select></label>

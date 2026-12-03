@@ -60,4 +60,12 @@ test("isConnected reports whether the preferred display is present", () => {
   assert.strictEqual(d.isConnected([laptop], null), false);
 });
 
+test("labels use the monitor's own name when the OS gives one (Electron Display.label)", () => {
+  const named = Object.assign(disp(2, 1920, 1080, 1920), { label: "EPSON PJ" });
+  const blank = Object.assign(disp(3, 1280, 720, 3840), { label: "  " });
+  const list = d.displayList([laptop, named, blank], 1, null);
+  assert.strictEqual(list[1].label, "Display 2 · EPSON PJ · 1920×1080");
+  assert.strictEqual(list[2].label, "Display 3 · 1280×720");
+});
+
 console.log(`\n${passed} tests passed.`);

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, session, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, session, dialog, shell } = require("electron");
 const http = require("http");
 const https = require("https");
 const os = require("os");
@@ -17,6 +17,11 @@ const shaders = require("./shaders");
 const dmx = require("./dmx");
 const dmxoutLib = require("./dmxout");
 const displays = require("./displays");
+// Windows-only: ask the OS which monitors are really plugged in (a mirrored projector
+// is invisible to Electron) and switch Duplicate to Extend on the operator's click.
+const winScreensMod = require("./winscreens");
+const winScreens = process.platform === "win32" ? winScreensMod.makeWinScreens() : null;
+let screenCheck = null, screenCheckBusy = false, screenCheckFailedAt = 0;
 const tlsLib = require("./tls");
 
 let controlWindow;
@@ -812,8 +817,60 @@ function projectorStatus() {
     targetConnected: displays.isConnected(all, projectorPrefs.displayId),
     currentId,
     test: projectorTest,
-    displays: displays.displayList(all, primaryId, currentId)
+    displays: displays.displayList(all, primaryId, currentId),
+    check: screenCheck,
+    platform: process.platform
   };
+}
+
+// When Electron sees one screen, ask Windows why (mirrored? switched off? not seen?).
+// With 2+ screens nothing is spawned. Never throws; always ends with a broadcast.
+async function checkScreens() {
+  const count = () => screen.getAllDisplays().length;
+  if (count() >= 2 || !winScreens) {
+    screenCheck = winScreensMod.diagnose({ screens: count(), win: null });
+    broadcastProjector();
+    return screenCheck;
+  }
+  if (screenCheckBusy) return screenCheck;
+  screenCheckBusy = true;
+  try {
+    const win = await winScreens.query();
+    if (win && win.error) throw new Error(win.error);
+    screenCheck = winScreensMod.diagnose({ screens: count(), win });
+    screenCheckFailedAt = 0;
+  } catch (error) {
+    console.warn("[screens] Windows display query failed:", error.message);
+    screenCheckFailedAt = Date.now();
+    screenCheck = winScreensMod.diagnose({ screens: count(), win: null });
+  } finally {
+    screenCheckBusy = false;
+  }
+  broadcastProjector();
+  return screenCheck;
+}
+
+// Operator clicked SWITCH TO EXTEND. SetDisplayConfig(SDC_TOPOLOGY_EXTEND|SDC_APPLY) is
+// what Win+P > Extend does. If Windows refuses, fall back to DisplaySwitch.exe, which
+// on some Windows 11 builds opens the Win+P panel instead (still the right next step).
+async function extendDesktop() {
+  if (!winScreens) return { ok: false, reason: "not-windows" };
+  let code = -1;
+  try { const r = await winScreens.extend(); code = r && typeof r.result === "number" ? r.result : -1; }
+  catch (error) { console.warn("[screens] extend failed:", error.message); }
+  if (code !== 0) {
+    try {
+      const ds = require("child_process").spawn(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "DisplaySwitch.exe"), ["/extend"], { detached: true, stdio: "ignore" });
+      ds.on("error", (error) => console.warn("[screens] DisplaySwitch fallback failed:", error.message));
+      ds.unref();
+    }
+    catch (error) { console.warn("[screens] DisplaySwitch fallback failed:", error.message); }
+  }
+  // Windows takes a moment to light up the new screen; then re-read and re-fit.
+  await new Promise((r) => setTimeout(r, 2500));
+  await checkScreens();
+  refitProjector();
+  return { ok: code === 0 && screen.getAllDisplays().length >= 2, code, screens: screen.getAllDisplays().length };
 }
 function broadcastProjector() { controlWindow?.webContents.send("projector:status", projectorStatus()); }
 
@@ -906,6 +963,14 @@ ipcMain.on("projector:test", (_, kind) => {
 });
 ipcMain.on("projector:close", closeProjector);
 ipcMain.handle("projector:status", () => projectorStatus());
+ipcMain.handle("projector:rescan", async () => { await checkScreens(); refitProjector(); return projectorStatus(); });
+ipcMain.handle("projector:extend", () => extendDesktop());
+// Fixed OS URL only (never one passed in from the page), so this cannot open arbitrary links.
+ipcMain.on("projector:os-settings", () => {
+  const url = process.platform === "win32" ? "ms-settings:display"
+    : process.platform === "darwin" ? "x-apple.systempreferences:com.apple.Displays-Settings.extension" : null;
+  if (url) shell.openExternal(url).catch(() => {});
+});
 ipcMain.on("mapping:open", openMappingEditor);
 ipcMain.on("arfilter:open", openArFilter);
 ipcMain.handle("show:get", () => state);
@@ -988,11 +1053,20 @@ app.whenReady().then(() => {
   // Follow the hardware: when the projector is plugged in, unplugged, or its mode
   // changes, re-fit the output window (debounced — metrics-changed fires rapidly).
   let refitTimer;
-  const scheduleRefit = () => { clearTimeout(refitTimer); refitTimer = setTimeout(refitProjector, 300); };
+  const scheduleRefit = () => { clearTimeout(refitTimer); refitTimer = setTimeout(() => { refitProjector(); checkScreens(); }, 300); };
   screen.on("display-added", scheduleRefit);
   screen.on("display-removed", scheduleRefit);
   screen.on("display-metrics-changed", scheduleRefit);
   createWindows();
+  checkScreens();
+  // A projector plugged in while Windows is in Duplicate fires no Electron event, so
+  // while only one screen is visible, ask Windows again every few seconds. Backs off
+  // for a minute after a failure so a broken PowerShell is not respawned constantly.
+  setInterval(() => {
+    if (screen.getAllDisplays().length >= 2 || !winScreens) return;
+    if (screenCheckFailedAt && Date.now() - screenCheckFailedAt < 60000) return;
+    checkScreens();
+  }, 4000);
   startControlServer();
   connectBlaize();
   startAbletonOsc();
@@ -1030,6 +1104,7 @@ app.on("before-quit", (event) => {
 });
 
 app.on("window-all-closed", () => {
+  winScreens?.stop();
   clearTimeout(blaizeRetry);
   blaizeSocket?.destroy();
   abletonOsc?.close();
