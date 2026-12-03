@@ -14,7 +14,7 @@
     "vendor:phone": "node scripts/vendor-phone.js"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "^1.0.1",
+    "@mediapipe/tasks-vision": "^1.3.0",
     "obs-websocket-js": "^5.0.6",
     "qrcode-generator": "^2.0.4",
     "realtime-bpm-analyzer": "^6.3.1",
@@ -22,12 +22,12 @@
   },
   "optionalDependencies": {
     "abletonlink": "^1.0.4",
-    "serialport": "^12.0.0"
+    "serialport": "^13.0.0"
   },
   "devDependencies": {
-    "@electron/packager": "^20.1.1",
-    "electron": "^37.2.3",
-    "electron-builder": "^24.13.3"
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "co.autoflow.firebird",

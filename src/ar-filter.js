@@ -8,9 +8,12 @@
 // model can't load you still get the webcam, just no hat.
 
 (function () {
-  const MP_BASE = window.FIREBIRD_MP_BASE || "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
-  const MODEL = window.FIREBIRD_MP_MODEL ||
-    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task";
+  // Local-first (SAFETY.md section 3): MediaPipe is vendored into src/vendor/mediapipe by
+  // `npm install` (scripts/vendor-mediapipe.js), so AR never needs the internet.
+  // Relative on the file:// console, absolute when served by the control server.
+  const MP_LOCAL = location.protocol === "file:" ? "vendor/mediapipe" : "/vendor/mediapipe";
+  const MP_BASE = window.FIREBIRD_MP_BASE || MP_LOCAL;
+  const MODEL = window.FIREBIRD_MP_MODEL || `${MP_LOCAL}/pose_landmarker_lite.task`;
 
   const canvas = document.getElementById("c");
   const ctx = canvas.getContext("2d");
@@ -105,5 +108,5 @@
 
   // Camera is requested ONLY when you click START — never automatically on open.
   const startBtn = document.getElementById("start");
-  startBtn.onclick = () => { startBtn.style.display = "none"; document.getElementById("hat").style.display = ""; start(); };
+  startBtn.onclick = () => { startBtn.style.display = "none"; document.getElementById("hat").hidden = false; start(); };
 })();

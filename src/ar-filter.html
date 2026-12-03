@@ -1,4 +1,5 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; media-src 'self' data: blob: file: mediastream:; connect-src 'self' file: data: blob:; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Firebird AR Filter</title>
 <style>
 :focus-visible{ outline:2px solid #fff; outline-offset:2px; }
@@ -11,14 +12,8 @@ html,body{ margin:0; height:100%; background:#000; overflow:hidden; font-family:
 <body>
   <canvas id="c"></canvas>
   <button id="start">▶ START CAMERA</button>
-  <button id="hat" style="display:none">🎩 HAT: ON</button>
+  <button id="hat" hidden>🎩 HAT: ON</button>
   <span id="status">Click START to enable the camera</span>
-  <script>
-    // Use the locally-vendored MediaPipe (offline, no CDN). Falls back to CDN in
-    // ar-filter.js only if these files aren't present.
-    window.FIREBIRD_MP_BASE = "/vendor/mediapipe";
-    window.FIREBIRD_MP_MODEL = "/vendor/mediapipe/pose_landmarker_lite.task";
-  </script>
   <script src="armap.js"></script>
   <script src="ar-filter.js"></script>
 </body></html>
