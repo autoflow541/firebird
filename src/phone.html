@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; media-src 'self' data: blob: file: mediastream:; connect-src 'self' file: data: blob:; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <!-- Filled in by the Firebird server: the HTTPS port (0 = HTTPS is not running). -->
+  <meta name="firebird-tls-port" content="__TLS_PORT__">
+  <title>Firebird Light</title>
+  <link rel="stylesheet" href="/phone.css">
+</head>
+<body>
+  <!-- The light itself: the whole screen. Decorative, so hidden from screen readers. -->
+  <div id="light" class="light" aria-hidden="true"></div>
+
+  <main id="gate" class="gate" aria-labelledby="gateTitle">
+    <h1 id="gateTitle">Firebird Light</h1>
+    <p class="lede">Your phone becomes a light. It follows the show's colour and pulses on the beat.</p>
+    <button id="start" class="btn primary" type="button">START LIGHT</button>
+    <p id="gateNote" class="note" role="status"></p>
+  </main>
+
+  <button id="menuBtn" class="menu-btn" type="button" aria-expanded="false" aria-controls="bar" aria-label="Controls" hidden>&#9776;</button>
+
+  <section id="bar" class="bar" aria-label="Light controls" hidden>
+    <p id="status" class="status" role="status" aria-live="polite" tabindex="-1"></p>
+
+    <div class="group" role="group" aria-labelledby="modeLabel">
+      <span id="modeLabel" class="label">BEAT FROM</span>
+      <div class="row">
+        <button type="button" class="seg" data-mode="follow" aria-pressed="true">THE SHOW</button>
+        <button type="button" class="seg" data-mode="listen" aria-pressed="false">MY MIC</button>
+      </div>
+    </div>
+
+    <div class="group" role="group" aria-labelledby="pulseLabel">
+      <span id="pulseLabel" class="label">PULSE</span>
+      <div class="row">
+        <button type="button" class="seg" data-pulse="steady" aria-pressed="false">STEADY</button>
+        <button type="button" class="seg" data-pulse="soft" aria-pressed="true">SOFT</button>
+        <button type="button" class="seg" data-pulse="full" aria-pressed="false">FULL</button>
+      </div>
+    </div>
+
+    <p id="hint" class="note"></p>
+    <button id="stop" class="btn" type="button">STOP</button>
+  </section>
+
+  <!-- The two pure modules are classic scripts (shared with the tests); the page is a module. -->
+  <script src="/beatphase.js"></script>
+  <script src="/lightmath.js"></script>
+  <script type="module" src="/phone.js"></script>
+</body>
+</html>

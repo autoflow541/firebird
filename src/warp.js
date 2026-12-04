@@ -73,7 +73,46 @@
     return "matrix3d(" + m.join(",") + ")";
   }
 
-  const api = { computeHomography, applyHomography, matrix3dFor, adj, multmm, multmv };
+  function clampFrac(n) { n = Number(n) || 0; return Math.max(0, Math.min(0.5, n)); }
+
+  // Affine map for TRIANGLE surfaces: local (0,0),(w,0),(0,h) -> dst d0,d1,d2
+  // (each {x,y}). An affine transform has 6 DOF, so 3 point correspondences fix it
+  // exactly — no perspective term needed. Returns a CSS 2D `matrix(a,b,c,d,e,f)`:
+  //   x' = a*x + c*y + e ,  y' = b*x + d*y + f.
+  function affineFor(w, h, dst) {
+    const d0 = dst[0], d1 = dst[1], d2 = dst[2];
+    const a = (d1.x - d0.x) / w, b = (d1.y - d0.y) / w;
+    const c = (d2.x - d0.x) / h, d = (d2.y - d0.y) / h;
+    return "matrix(" + [a, b, c, d, d0.x, d0.y].join(",") + ")";
+  }
+
+  // CSS clip-path for a surface shape, applied in the element's LOCAL box before the
+  // warp transform. Triangle clips to the 3 corners that the affine maps; circle
+  // clips to the inscribed ellipse, which the homography warps into a real
+  // projected ellipse. Quad = no clip (the full warped rectangle).
+  function clipPathFor(shape) {
+    if (shape === "triangle") return "polygon(0 0, 100% 0, 0 100%)";
+    if (shape === "circle") return "ellipse(50% 50% at 50% 50%)";
+    return "none";
+  }
+
+  // Edge-blend mask for soft-edge overlap between two projectors. `blend` =
+  // {l,r,t,b}, each a 0..0.5 feather fraction of the surface. Returns a CSS
+  // mask-image of two intersected gradients that fade the chosen edges to
+  // transparent; the caller must also set mask-composite:intersect. All-zero =>
+  // "none". Two overlapping projectors each feathering their shared edge sum back
+  // to full brightness across the seam.
+  function blendMask(blend) {
+    const b = blend || {};
+    const L = clampFrac(b.l), R = clampFrac(b.r), T = clampFrac(b.t), B = clampFrac(b.b);
+    if (!L && !R && !T && !B) return "none";
+    const pct = (n) => +(n * 100).toFixed(2);
+    const h = `linear-gradient(to right, rgba(0,0,0,0) 0%, #000 ${pct(L)}%, #000 ${pct(1 - R)}%, rgba(0,0,0,0) 100%)`;
+    const v = `linear-gradient(to bottom, rgba(0,0,0,0) 0%, #000 ${pct(T)}%, #000 ${pct(1 - B)}%, rgba(0,0,0,0) 100%)`;
+    return h + ", " + v;
+  }
+
+  const api = { computeHomography, applyHomography, matrix3dFor, affineFor, clipPathFor, blendMask, clampFrac, adj, multmm, multmv };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.FirebirdWarp = api;
 })(typeof window !== "undefined" ? window : this);

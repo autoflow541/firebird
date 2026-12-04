@@ -20,6 +20,12 @@ const defaults = {
   // what gates access, not the bind address.
   CONTROL_PORT: 42080,
   CONTROL_BIND: "0.0.0.0",
+  // HTTPS twin of the control server, same pages and the same token gate. Phones only
+  // allow their MICROPHONE (and keep-screen-on) on a secure page, so the phone-light
+  // LISTEN mode needs it. Self-signed: the phone shows a one-time warning to accept.
+  // Set CONTROL_TLS false to serve plain HTTP only (LISTEN then has no mic on phones).
+  CONTROL_TLS: true,
+  CONTROL_TLS_PORT: 42443,
   // Max accepted /command body size (bytes). Guards against a slow-loris/huge-body.
   MAX_COMMAND_BYTES: 4096,
 

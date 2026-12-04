@@ -213,12 +213,61 @@ void main(){
   }
   return c * (0.7 + 0.5 * uLevel * a);
 }`
-    }
+    },
+    // DIGITAL OIL LIGHTS: the 1960s liquid light show (dyed oil and water in a glass
+    // dish on an overhead projector). oil() is shared by the five looks below and is
+    // defined once in OIL_LIB. Photosensitivity: the beat only "presses the dish" (a
+    // slow geometric squeeze) and bass makes the blobs breathe; brightness never
+    // flashes. Speed = flow, scale = blob size, hue = colour shift.
+    { id: "oilclassic", name: "Oil: Classic", body: `vec3 fx(vec2 uv, vec2 p, float t){
+  return oil(p, t, vec3(0.86, 0.08, 0.52), vec3(1.0, 0.55, 0.05), vec3(0.10, 0.16, 0.75));
+}` },
+    { id: "oillava", name: "Oil: Lava", body: `vec3 fx(vec2 uv, vec2 p, float t){
+  return oil(p, t, vec3(0.55, 0.02, 0.02), vec3(1.0, 0.33, 0.02), vec3(1.0, 0.82, 0.18));
+}` },
+    { id: "oilocean", name: "Oil: Ocean", body: `vec3 fx(vec2 uv, vec2 p, float t){
+  return oil(p, t, vec3(0.02, 0.10, 0.42), vec3(0.04, 0.62, 0.66), vec3(0.42, 0.92, 0.55));
+}` },
+    { id: "oilpsych", name: "Oil: Psychedelic", body: `vec3 fx(vec2 uv, vec2 p, float t){
+  return oil(p, t, pal(t * 0.013), pal(t * 0.013 + 0.33), pal(t * 0.013 + 0.66));
+}` },
+    { id: "oilwheel", name: "Oil: Colour wheel", body: `vec3 fx(vec2 uv, vec2 p, float t){
+  vec3 base = oil(p, t, vec3(0.9, 0.9, 0.85), vec3(0.55, 0.55, 0.6), vec3(0.25, 0.25, 0.3));
+  // A slowly turning glass colour wheel in front of the lens, with soft seams.
+  float seg = (atan(p.y, p.x) / 6.28318 + 0.5) * 6.0 + t * 0.03;
+  float i = floor(seg), f = fract(seg);
+  vec3 tint = mix(pal(i / 6.0), pal((i + 1.0) / 6.0), smoothstep(0.85, 1.0, f));
+  return base * (0.35 + 0.95 * tint);
+}` }
   ];
+
+  // Shared by the oil looks: a domain-warped noise field cut into blobs, with the dark
+  // meniscus where oil meets water, dye density inside each blob, and the round dish.
+  const OIL_LIB = `
+vec3 oil(vec2 p, float t, vec3 c1, vec3 c2, vec3 c3){
+  float a = uAudio;
+  float press = beatPulse() * a * 0.18;
+  vec2 q = p * (1.0 - press) * (1.0 - uBass * a * 0.08);
+  q += 0.38 * vec2(fbm(q * 1.1 + vec2(0.0, t * 0.07)), fbm(q * 1.1 + vec2(5.2, -t * 0.06)));
+  vec2 r = q + 0.62 * vec2(fbm(q * 1.7 + vec2(1.7, 9.2) + t * 0.05), fbm(q * 1.7 + vec2(8.3, 2.8) - t * 0.04));
+  float f = fbm(r * 1.25);
+  float b1 = smoothstep(0.44, 0.50, f);
+  float b2 = smoothstep(0.58, 0.63, f);
+  vec3 col = mix(c1, c2, b1);
+  col = mix(col, c3, b2);
+  col *= 0.62 + 0.6 * fbm(r * 3.1 + t * 0.08);
+  float rim1 = 1.0 - 0.85 * (1.0 - smoothstep(0.0, 0.022, abs(f - 0.47)));
+  float rim2 = 1.0 - 0.70 * (1.0 - smoothstep(0.0, 0.018, abs(f - 0.605)));
+  col *= rim1 * rim2;
+  float dish = smoothstep(1.45, 0.4, length(p));
+  return col * mix(0.5, 1.0, dish);
+}
+`;
+  const OIL_IDS = ["oilclassic", "oillava", "oilocean", "oilpsych", "oilwheel"];
 
   function buildFragment(id) {
     const g = LIST.find((s) => s.id === id) || LIST[0];
-    return HEADER + g.body + FOOTER;
+    return HEADER + (OIL_IDS.includes(g.id) ? OIL_LIB : "") + g.body + FOOTER;
   }
 
   // Programs that are not generators (solid colour, media quad, blend, output).
@@ -391,7 +440,7 @@ void main(){
 `;
 
   const api = {
-    LIST, ids: LIST.map((s) => s.id), buildFragment, buildCustom, HEADER, FOOTER,
+    LIST, ids: LIST.map((s) => s.id), OIL_IDS, buildFragment, buildCustom, HEADER, FOOTER,
     MIX_FRAG, BLUR_FRAG, FX_FRAG,
     VERT, SOLID_FRAG, MEDIA_FRAG, BLEND_FRAG, OUT_FRAG
   };

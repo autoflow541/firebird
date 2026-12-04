@@ -1,5 +1,6 @@
-const { app, BrowserWindow, ipcMain, screen, session, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, session, dialog, shell } = require("electron");
 const http = require("http");
+const https = require("https");
 const os = require("os");
 const path = require("path");
 const fs = require("fs");
@@ -15,11 +16,26 @@ const clips = require("./clips");
 const shaders = require("./shaders");
 const dmx = require("./dmx");
 const dmxoutLib = require("./dmxout");
+const displays = require("./displays");
+// Windows-only: ask the OS which monitors are really plugged in (a mirrored projector
+// is invisible to Electron) and switch Duplicate to Extend on the operator's click.
+const winScreensMod = require("./winscreens");
+const winScreens = process.platform === "win32" ? winScreensMod.makeWinScreens() : null;
+let screenCheck = null, screenCheckBusy = false, screenCheckFailedAt = 0;
+const tlsLib = require("./tls");
 
 let controlWindow;
 let projectorWindow;
 let mappingWindow;
+// Operator's projector-connection choice. displayId is a HINT (Electron ids are not
+// stable across re-plugs); fullscreen null = auto (full on a real projector screen,
+// windowed on the main screen so it doesn't cover the console while testing).
+let projectorPrefs = { displayId: null, fullscreen: null };
+// Projector test pattern: "none" | "grid" | "focus" | "bars". Setup overlay only
+// (blackout still blanks it); not persisted — a show never starts on a test card.
+let projectorTest = "none";
 let server;
+let tlsServer; // HTTPS twin of `server` (phone mic + wake lock need a secure page)
 let blaizeSocket;
 let blaizeRetry;
 let abletonOsc;
@@ -64,11 +80,30 @@ function loadDmxPrefs() {
 function saveDmxPrefs(prefs) { try { fs.writeFileSync(dmxFile(), JSON.stringify(prefs, null, 2)); } catch (e) { console.error("[dmx] save failed:", e.message); } }
 const dmxActive = () => state.dmx.output !== "none";
 
+// The free-running beat clock ticks here whether or not Ableton or a transport is
+// running, so a band with no Ableton still has a beat to launch scenes on. Each time
+// it crosses a whole beat we tell the engine (it releases a pending scene) and
+// refresh the displays. Deferred with setImmediate because pushOutputs() calls
+// dmxTick() again and must not re-enter a half-finished tick.
+let lastBeatIndex = null;
+function onBeatBoundary(beatInBar) {
+  const launched = engine.beatBoundary(state, beatInBar);
+  if (launched) pushOutputs();
+  broadcast();
+}
+
 function dmxTick() {
   const now = Date.now();
   const dt = Math.min(0.2, (now - lastDmxTick) / 1000);
   lastDmxTick = now;
   const beatPos = beatClock.tick(dt, state.bpm, state.beat);
+  const beatIndex = Math.floor(beatPos);
+  if (lastBeatIndex === null) lastBeatIndex = beatIndex;
+  else if (beatIndex !== lastBeatIndex) {
+    lastBeatIndex = beatIndex;
+    const inBar = ((beatIndex % 4) + 4) % 4 + 1;
+    setImmediate(() => onBeatBoundary(inBar));
+  }
   // smooth audio: fast attack, slower release; fall to silence if the feed stops
   const fresh = now - audioTarget.at < 600;
   const att = 1 - Math.exp(-dt * 30), rel = 1 - Math.exp(-dt * 7);
@@ -141,7 +176,7 @@ function pushDeck(origin) {
 }
 function deckOp(op, origin) {
   const trusted = origin === "local";
-  const withIds = op && op.op === "clip" ? { ...op, shaderIds: shaders.ids } : op;
+  const withIds = op && (op.op === "clip" || op.op === "oil") ? { ...op, shaderIds: shaders.ids } : op;
   if (clips.applyOp(deck, withIds, { trusted })) {
     if (trusted && op.op !== "trigger" && op.op !== "column" && op.op !== "stop" && op.op !== "stopAll") saveDeckSoon();
     pushDeck(origin);
@@ -160,6 +195,17 @@ function localAddress() {
 function remoteUrl() {
   return `http://${localAddress()}:${config.CONTROL_PORT}/?t=${CONTROL_TOKEN}`;
 }
+
+// The phone-light page and the phone remote, over HTTPS when it is up (mic + wake lock
+// only work on a secure page) and plain HTTP otherwise. `secure` tells the operator
+// window whether to warn that LISTEN will have no mic.
+function phoneLinks() {
+  const ip = localAddress();
+  const secure = !!(tlsServer && tlsServer.listening);
+  const base = secure ? `https://${ip}:${config.CONTROL_TLS_PORT}` : `http://${ip}:${config.CONTROL_PORT}`;
+  return { remote: `${base}/?t=${CONTROL_TOKEN}`, light: `${base}/light?t=${CONTROL_TOKEN}`, secure };
+}
+function sendPhoneLinks() { controlWindow?.webContents.send("phone:links", phoneLinks()); }
 
 // OBS Browser Source URL (add &bg=1 for a full moving background layer).
 function streamUrl() {
@@ -199,6 +245,16 @@ async function captureProjector() {
 // Command dispatch: everything funnels through here, then re-derives outputs.
 // ---------------------------------------------------------------------------
 function dispatch(cmd) {
+  if (cmd.action === "beatSnap") {
+    // Tap tempo / THE ONE re-phase the beat grid to the band. Not engine state and
+    // not safety-relevant (flash-to-beat is rate-limited regardless of phase), so it
+    // is handled here; the next tick notices the new beat and launches anything staged.
+    if (cmd.source === "local" || cmd.source === "remote") {
+      beatClock.snap(cmd.value === "bar" ? "bar" : "beat");
+      dmxTick();
+    }
+    return;
+  }
   const log = engine.applyCommand(state, cmd, config);
   for (const line of log) console.warn("[safety]", line);
   if (cmd.action === "bpm") link.setBpm(state.bpm); // push manual/tap tempo to Link peers
@@ -221,7 +277,8 @@ function publicState() {
   return {
     scene: state.scene, blackout: state.blackout, playing: state.playing,
     song: state.song, bpm: state.bpm, beat: state.beat, elapsed: state.elapsed,
-    master: state.master, blaize: { preset: state.blaize.preset }
+    master: state.master, blaize: { preset: state.blaize.preset },
+    quantize: state.quantize, pending: state.pending ? state.pending.scene : null, pulse: state.pulse
   };
 }
 
@@ -554,8 +611,19 @@ function hostOk(request) {
   return host === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host === "[::1]" || host === "";
 }
 
+// The phone page is a template: the HTTP version needs to know the HTTPS port so it
+// can offer the secure link (0 = HTTPS is not running).
+function servePhone(response) {
+  fs.readFile(path.join(__dirname, "phone.html"), "utf8", (error, html) => {
+    if (error) { response.writeHead(404); return response.end("Not found"); }
+    const port = tlsServer && tlsServer.listening ? config.CONTROL_TLS_PORT : 0;
+    response.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
+    response.end(html.replace("__TLS_PORT__", String(port)));
+  });
+}
+
 function startControlServer() {
-  server = http.createServer((request, response) => {
+  const handle = (request, response) => {
     if (!hostOk(request)) { response.writeHead(400); return response.end("Bad host"); }
     const url = new URL(request.url, "http://localhost");
 
@@ -629,16 +697,46 @@ function startControlServer() {
       const mime = { ".mjs": "text/javascript", ".js": "text/javascript", ".wasm": "application/wasm", ".task": "application/octet-stream", ".data": "application/octet-stream", ".map": "application/json" }[ext] || "application/octet-stream";
       return serveFile(response, path.join(__dirname, rel), mime);
     }
+    // Phone light: a full-screen phone page that follows the show and (optionally)
+    // listens through the phone's mic. Static, like the pages above; the token gates
+    // the live state it subscribes to.
+    if (url.pathname === "/light" || url.pathname === "/phone.html") return servePhone(response);
+    if (url.pathname === "/phone.js") return serveFile(response, path.join(__dirname, "phone.js"), "text/javascript");
+    if (url.pathname === "/phone.css") return serveFile(response, path.join(__dirname, "phone.css"), "text/css");
+    if (url.pathname === "/beatphase.js") return serveFile(response, path.join(__dirname, "beatphase.js"), "text/javascript");
+    if (url.pathname === "/lightmath.js") return serveFile(response, path.join(__dirname, "lightmath.js"), "text/javascript");
     if (url.pathname === "/remote.js") return serveFile(response, path.join(__dirname, "remote.js"), "text/javascript");
     if (url.pathname === "/styles.css") return serveFile(response, path.join(__dirname, "styles.css"), "text/css");
     return serveFile(response, path.join(__dirname, "remote.html"), "text/html");
-  });
+  };
 
+  server = http.createServer(handle);
   server.on("error", (error) => console.error("[control] server error:", error.message));
   server.listen(config.CONTROL_PORT, config.CONTROL_BIND, () => {
     console.log(`[control] LAN remote: ${remoteUrl()}`);
     controlWindow?.webContents.send("remote:address", remoteUrl());
+    sendPhoneLinks();
   });
+  startTls(handle);
+}
+
+// HTTPS twin: same handler, same token gate, so it adds no new way in. If anything
+// about it fails (no certificate, port taken) the show carries on over plain HTTP and
+// the phone light just loses the mic.
+async function startTls(handle) {
+  if (!config.CONTROL_TLS) return;
+  try {
+    const cert = await tlsLib.ensureCert({ file: path.join(__dirname, "..", "firebird.tls.json"), hosts: tlsLib.localHosts() });
+    tlsServer = https.createServer({ key: cert.key, cert: cert.cert }, handle);
+    tlsServer.on("error", (error) => { console.error("[control] https error:", error.message); sendPhoneLinks(); });
+    tlsServer.listen(config.CONTROL_TLS_PORT, config.CONTROL_BIND, () => {
+      console.log(`[control] LAN phone light (HTTPS): ${phoneLinks().light}`);
+      if (cert.fresh) console.log("[control] new HTTPS certificate created: a phone warns once, accept it to continue.");
+      sendPhoneLinks();
+    });
+  } catch (error) {
+    console.error("[control] HTTPS unavailable, serving HTTP only:", error.message);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -656,16 +754,145 @@ function createWindows() {
   controlWindow.webContents.on("did-finish-load", () => {
     controlWindow.webContents.send("show:state", state);
     if (server?.listening) controlWindow.webContents.send("remote:address", remoteUrl());
+    sendPhoneLinks();
+    broadcastProjector();
   });
 }
 
-function openProjector() {
-  if (projectorWindow && !projectorWindow.isDestroyed()) return projectorWindow.focus();
-  const displays = screen.getAllDisplays();
-  const target = displays.find((d) => d.id !== screen.getPrimaryDisplay().id) || displays[0];
+// --- Projector connection -------------------------------------------------
+// The projector output is a frameless window the operator puts on the physical
+// projector's display. It is NOT safety-critical (blackout still blanks it via
+// projector.js), so all of this is setup/UX, not part of the output gate.
+function projectorFile() { return path.join(__dirname, "..", "firebird.projector.json"); }
+function loadProjectorPrefs() {
+  try { if (fs.existsSync(projectorFile())) return { displayId: null, fullscreen: null, ...JSON.parse(fs.readFileSync(projectorFile(), "utf8")) }; } catch {}
+  return { displayId: null, fullscreen: null };
+}
+function saveProjectorPrefs() {
+  try { fs.writeFileSync(projectorFile(), JSON.stringify(projectorPrefs, null, 2)); }
+  catch (e) { console.error("[projector] save failed:", e.message); }
+}
+
+function projectorTarget() {
+  const all = screen.getAllDisplays();
+  return displays.chooseProjectorDisplay(all, screen.getPrimaryDisplay().id, projectorPrefs.displayId);
+}
+
+// Should the window be fullscreen? Explicit pref wins; otherwise auto: full on a
+// real (non-primary) projector screen, windowed on the main screen so the operator
+// can see the console and the output side by side while testing without a projector.
+function wantFullscreen(target) {
+  if (projectorPrefs.fullscreen != null) return !!projectorPrefs.fullscreen;
+  return !!(target && String(target.id) !== String(screen.getPrimaryDisplay().id));
+}
+
+// Move/resize the projector window onto `target`. Fullscreen must be toggled OFF
+// before a cross-display move (Windows ignores setBounds while fullscreen), then
+// re-asserted — this is what lets the output jump to a projector that was plugged
+// in after the window opened.
+function fitProjectorTo(win, target, full) {
+  if (!win || win.isDestroyed() || !target) return;
+  const b = target.bounds;
+  if (win.isFullScreen()) win.setFullScreen(false);
+  if (full) {
+    win.setBounds({ x: b.x, y: b.y, width: b.width, height: b.height });
+    win.setFullScreen(true);
+  } else {
+    const w = Math.min(1280, Math.max(640, b.width - 80));
+    const h = Math.min(720, Math.max(400, b.height - 80));
+    win.setBounds({ x: b.x + 40, y: b.y + 40, width: w, height: h });
+  }
+}
+
+function projectorStatus() {
+  const all = screen.getAllDisplays();
+  const primaryId = screen.getPrimaryDisplay().id;
+  const open = !!(projectorWindow && !projectorWindow.isDestroyed());
+  let currentId = null;
+  if (open) { const d = screen.getDisplayMatching(projectorWindow.getBounds()); currentId = d ? d.id : null; }
+  return {
+    open,
+    fullscreen: open ? projectorWindow.isFullScreen() : null,
+    displayId: projectorPrefs.displayId,
+    targetConnected: displays.isConnected(all, projectorPrefs.displayId),
+    currentId,
+    test: projectorTest,
+    displays: displays.displayList(all, primaryId, currentId),
+    check: screenCheck,
+    platform: process.platform
+  };
+}
+
+// When Electron sees one screen, ask Windows why (mirrored? switched off? not seen?).
+// With 2+ screens nothing is spawned. Never throws; always ends with a broadcast.
+async function checkScreens() {
+  const count = () => screen.getAllDisplays().length;
+  if (count() >= 2 || !winScreens) {
+    screenCheck = winScreensMod.diagnose({ screens: count(), win: null });
+    broadcastProjector();
+    return screenCheck;
+  }
+  if (screenCheckBusy) return screenCheck;
+  screenCheckBusy = true;
+  try {
+    const win = await winScreens.query();
+    if (win && win.error) throw new Error(win.error);
+    screenCheck = winScreensMod.diagnose({ screens: count(), win });
+    screenCheckFailedAt = 0;
+  } catch (error) {
+    console.warn("[screens] Windows display query failed:", error.message);
+    screenCheckFailedAt = Date.now();
+    screenCheck = winScreensMod.diagnose({ screens: count(), win: null });
+  } finally {
+    screenCheckBusy = false;
+  }
+  broadcastProjector();
+  return screenCheck;
+}
+
+// Operator clicked SWITCH TO EXTEND. SetDisplayConfig(SDC_TOPOLOGY_EXTEND|SDC_APPLY) is
+// what Win+P > Extend does. If Windows refuses, fall back to DisplaySwitch.exe, which
+// on some Windows 11 builds opens the Win+P panel instead (still the right next step).
+async function extendDesktop() {
+  if (!winScreens) return { ok: false, reason: "not-windows" };
+  let code = -1;
+  try { const r = await winScreens.extend(); code = r && typeof r.result === "number" ? r.result : -1; }
+  catch (error) { console.warn("[screens] extend failed:", error.message); }
+  if (code !== 0) {
+    try {
+      const ds = require("child_process").spawn(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "DisplaySwitch.exe"), ["/extend"], { detached: true, stdio: "ignore" });
+      ds.on("error", (error) => console.warn("[screens] DisplaySwitch fallback failed:", error.message));
+      ds.unref();
+    }
+    catch (error) { console.warn("[screens] DisplaySwitch fallback failed:", error.message); }
+  }
+  // Windows takes a moment to light up the new screen; then re-read and re-fit.
+  await new Promise((r) => setTimeout(r, 2500));
+  await checkScreens();
+  refitProjector();
+  return { ok: code === 0 && screen.getAllDisplays().length >= 2, code, screens: screen.getAllDisplays().length };
+}
+function broadcastProjector() { controlWindow?.webContents.send("projector:status", projectorStatus()); }
+
+// Open the projector, or (if already open) retarget it to `displayId` live.
+function openProjector(displayId) {
+  // "" = operator chose Auto (un-pin); a real id pins that screen; undefined = a
+  // programmatic open/refit that must not disturb the saved choice.
+  if (displayId === "") { projectorPrefs.displayId = null; saveProjectorPrefs(); }
+  else if (displayId != null) { projectorPrefs.displayId = displayId; saveProjectorPrefs(); }
+  const target = projectorTarget();
+  if (!target) return;
+  const full = wantFullscreen(target);
+  if (projectorWindow && !projectorWindow.isDestroyed()) {
+    fitProjectorTo(projectorWindow, target, full);
+    projectorWindow.focus();
+    broadcastProjector();
+    return;
+  }
+  const b = target.bounds;
   projectorWindow = new BrowserWindow({
-    x: target.bounds.x, y: target.bounds.y, width: target.bounds.width, height: target.bounds.height,
-    frame: false, fullscreen: displays.length > 1, backgroundColor: "#000000",
+    x: b.x, y: b.y, width: b.width, height: b.height,
+    frame: false, backgroundColor: "#000000",
     webPreferences: { preload: path.join(__dirname, "preload.js") }
   });
   projectorWindow.loadFile(path.join(__dirname, "projector.html"));
@@ -673,8 +900,33 @@ function openProjector() {
     projectorWindow.webContents.send("show:state", state);
     pushMapping();
     projectorWindow.webContents.send("show:deck", deck);
+    projectorWindow.webContents.send("projector:test", projectorTest);
   });
-  projectorWindow.on("closed", () => (projectorWindow = null));
+  projectorWindow.on("closed", () => { projectorWindow = null; broadcastProjector(); });
+  fitProjectorTo(projectorWindow, target, full);
+  broadcastProjector();
+}
+
+function closeProjector() { if (projectorWindow && !projectorWindow.isDestroyed()) projectorWindow.close(); }
+
+function toggleProjectorFullscreen() {
+  const open = projectorWindow && !projectorWindow.isDestroyed();
+  const cur = open ? projectorWindow.isFullScreen() : (projectorPrefs.fullscreen === true);
+  projectorPrefs.fullscreen = !cur;
+  saveProjectorPrefs();
+  if (open) fitProjectorTo(projectorWindow, projectorTarget(), projectorPrefs.fullscreen);
+  broadcastProjector();
+}
+
+// A display was added/removed/changed (projector plugged in, HDMI dropped, DPI
+// change). Re-fit the open projector to its best current target so the output
+// follows the hardware instead of stranding a mis-sized window. If nothing is
+// open, just refresh the picker so the operator sees the new screen list.
+function refitProjector() {
+  if (!projectorWindow || projectorWindow.isDestroyed()) { broadcastProjector(); return; }
+  const target = projectorTarget();
+  fitProjectorTo(projectorWindow, target, wantFullscreen(target));
+  broadcastProjector();
 }
 
 function openMappingEditor() {
@@ -701,11 +953,29 @@ function openArFilter() {
 
 // IPC from the operator console is trusted as the LOCAL operator.
 ipcMain.on("show:command", (_, patch) => dispatch({ ...patch, source: "local" }));
-ipcMain.on("projector:open", openProjector);
+ipcMain.on("projector:open", (_, displayId) => openProjector(displayId));
+ipcMain.on("projector:move", (_, displayId) => openProjector(displayId));
+ipcMain.on("projector:fullscreen", toggleProjectorFullscreen);
+ipcMain.on("projector:test", (_, kind) => {
+  projectorTest = ["grid", "focus", "bars"].includes(kind) ? kind : "none";
+  projectorWindow?.webContents.send("projector:test", projectorTest);
+  broadcastProjector();
+});
+ipcMain.on("projector:close", closeProjector);
+ipcMain.handle("projector:status", () => projectorStatus());
+ipcMain.handle("projector:rescan", async () => { await checkScreens(); refitProjector(); return projectorStatus(); });
+ipcMain.handle("projector:extend", () => extendDesktop());
+// Fixed OS URL only (never one passed in from the page), so this cannot open arbitrary links.
+ipcMain.on("projector:os-settings", () => {
+  const url = process.platform === "win32" ? "ms-settings:display"
+    : process.platform === "darwin" ? "x-apple.systempreferences:com.apple.Displays-Settings.extension" : null;
+  if (url) shell.openExternal(url).catch(() => {});
+});
 ipcMain.on("mapping:open", openMappingEditor);
 ipcMain.on("arfilter:open", openArFilter);
 ipcMain.handle("show:get", () => state);
 ipcMain.handle("remote:get", () => remoteUrl());
+ipcMain.handle("phone:links", () => phoneLinks());
 ipcMain.on("mapping:set", (_, next) => {
   mapping = next && Array.isArray(next.surfaces) ? next : { surfaces: [] };
   saveMapping();
@@ -779,7 +1049,24 @@ app.whenReady().then(() => {
   console.log(`\n  FIREBIRD control token: ${CONTROL_TOKEN}\n  Remote (LAN only): ${remoteUrl()}\n`);
   // Allow the operator window to use the mic/line-in for the sound-reactive engine.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === "media" || permission === "midi"));
+  projectorPrefs = loadProjectorPrefs();
+  // Follow the hardware: when the projector is plugged in, unplugged, or its mode
+  // changes, re-fit the output window (debounced — metrics-changed fires rapidly).
+  let refitTimer;
+  const scheduleRefit = () => { clearTimeout(refitTimer); refitTimer = setTimeout(() => { refitProjector(); checkScreens(); }, 300); };
+  screen.on("display-added", scheduleRefit);
+  screen.on("display-removed", scheduleRefit);
+  screen.on("display-metrics-changed", scheduleRefit);
   createWindows();
+  checkScreens();
+  // A projector plugged in while Windows is in Duplicate fires no Electron event, so
+  // while only one screen is visible, ask Windows again every few seconds. Backs off
+  // for a minute after a failure so a broken PowerShell is not respawned constantly.
+  setInterval(() => {
+    if (screen.getAllDisplays().length >= 2 || !winScreens) return;
+    if (screenCheckFailedAt && Date.now() - screenCheckFailedAt < 60000) return;
+    checkScreens();
+  }, 4000);
   startControlServer();
   connectBlaize();
   startAbletonOsc();
@@ -817,6 +1104,7 @@ app.on("before-quit", (event) => {
 });
 
 app.on("window-all-closed", () => {
+  winScreens?.stop();
   clearTimeout(blaizeRetry);
   blaizeSocket?.destroy();
   abletonOsc?.close();

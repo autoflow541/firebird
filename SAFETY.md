@@ -109,9 +109,20 @@ to the public internet.
 - OSC binds to **loopback by default** (`OSC_BIND=127.0.0.1`) because Ableton runs
   on the same machine; feedback goes to a **fixed** host from config, never
   "whoever sent the last packet."
-- **Never port-forward** `CONTROL_PORT` or `OSC_PORT`. If off-site control is ever
-  needed, it goes through an authenticated VPN/WireGuard tunnel into the LAN — not
-  a public port. See REVIEW.md.
+- **HTTPS twin (`CONTROL_TLS_PORT`, default 42443).** A phone only allows its
+  microphone on a secure page, so the phone-light page is also served over HTTPS
+  with a self-signed certificate (`firebird.tls.json`, git-ignored, holds a private
+  key). It is the same handler and the same token gate on a second port, so it adds
+  no new way in. The certificate only proves the link is encrypted, not who is on
+  the other end: the token is what authenticates. Set `CONTROL_TLS: false` to turn
+  it off.
+- **The phone light can only change what the page shows.** It reads the show state
+  and never sends a command. A show blackout is pure black on every phone, and the
+  pulse never flashes more than 3 times a second. The microphone starts only when
+  the person taps MY MIC, audio never leaves the phone, and the camera is never used.
+- **Never port-forward** `CONTROL_PORT`, `CONTROL_TLS_PORT` or `OSC_PORT`. If
+  off-site control is ever needed, it goes through an authenticated VPN/WireGuard
+  tunnel into the LAN — not a public port. See REVIEW.md.
 
 ---
 

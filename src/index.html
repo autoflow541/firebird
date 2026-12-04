@@ -2,13 +2,31 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; media-src 'self' data: blob: file: mediastream:; connect-src 'self' file: data: blob:; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Firebird Show Control</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body class="console">
+  <!-- Shown at every launch: pick tonight's workspace. Blaize is the default. -->
+  <div id="pathChooser" class="path-chooser" role="dialog" aria-modal="true" aria-labelledby="pathTitle" aria-describedby="pathLede" hidden>
+    <div class="path-inner">
+      <p class="eyebrow">FIREBIRD SHOW CONTROL</p>
+      <h2 id="pathTitle">Which path tonight?</h2>
+      <p id="pathLede" class="path-lede">Pick a workspace. Blackout, scenes and the beat stay on every path. Switch any time with PATH at the top.</p>
+      <div class="path-grid">
+        <button type="button" class="path-card" data-path="blaize"><span class="path-key">1</span><b>BLAIZE</b><small>Your Blaize visual engine on the projector. 32 presets, colours and big faders.</small><em class="path-default">DEFAULT</em></button>
+        <button type="button" class="path-card" data-path="laser"><span class="path-key">2</span><b>LASER</b><small>Safety-gated laser. Arm checklist and intensity.</small></button>
+        <button type="button" class="path-card" data-path="oil"><span class="path-key">3</span><b>OIL LIGHTS</b><small>A digital liquid light show. Its own engine, separate from Blaize.</small></button>
+        <button type="button" class="path-card" data-path="mapping"><span class="path-key">4</span><b>PROJECTION MAPPING</b><small>Projector, mapped surfaces and the clip deck.</small></button>
+        <button type="button" class="path-card path-card-all" data-path="all"><span class="path-key">5</span><b>FULL CONSOLE</b><small>Every tool at once.</small></button>
+      </div>
+      <p class="path-foot">Arrow keys move, Enter picks, or press 1 to 5.</p>
+    </div>
+  </div>
   <header class="topbar">
     <div class="brand"><span class="brand-mark">F</span><div><b>FIREBIRD</b><small>AUTO-FLOW · SHOW CONTROL</small></div></div>
+    <button id="pathBtn" class="path-btn" type="button" aria-haspopup="dialog" title="Switch workspace">PATH <b id="pathName">BLAIZE</b></button>
     <div class="status"><span class="dot"></span> SYSTEM READY <span class="divider"></span> ART-NET <em>SIMULATED</em> <span class="divider"></span> ABLETON <em id="abletonTop">WAITING</em></div>
     <div class="clock" id="clock">00:00:00</div>
   </header>
@@ -24,6 +42,13 @@
           <div class="beat-grid" id="beats"><i></i><i></i><i></i><i></i></div>
           <label class="bpm"><input id="bpm" type="number" value="128"> <span>BPM</span></label>
           <button id="tap" class="soft">TAP</button>
+          <button id="downbeat" class="soft" title="Make this beat beat 1, so bar launches line up with the band">THE ONE</button>
+          <label class="launch">LAUNCH <select id="quantize" aria-label="When scenes change">
+            <option value="off">IMMEDIATE</option>
+            <option value="beat">ON THE BEAT</option>
+            <option value="bar">ON THE BAR</option>
+          </select></label>
+          <button id="performBtn" class="soft perform-open" title="Stage view for playing live (P)">PERFORM ▸</button>
         </div>
       </div>
       <button id="blackout" class="blackout"><span>MASTER</span>BLACKOUT<small>SPACE</small></button>
@@ -49,10 +74,16 @@
       </section>
 
       <aside class="panel remote-card">
-        <div class="panel-head"><div><span>PHONE REMOTE</span><b>Wireless control</b></div><i class="signal">◒</i></div>
-        <div class="phone-code">SCAN OR OPEN THE LINK</div>
-        <p>Open this address on a phone connected to the same Wi-Fi (the link includes a one-time access token):</p>
-        <div class="address" id="remoteAddress">Starting remote…</div>
+        <div class="panel-head"><div><span>PHONE</span><b>Light and remote</b></div><i class="signal">◒</i></div>
+        <div class="phone-pick" role="group" aria-label="Which phone page to open">
+          <button type="button" class="soft" data-phone="light" aria-pressed="true">PHONE LIGHT</button>
+          <button type="button" class="soft" data-phone="remote" aria-pressed="false">REMOTE</button>
+        </div>
+        <div class="qr-tile"><div id="phoneQr" class="qr" role="img" aria-label="QR code for the phone link"></div></div>
+        <p id="phoneBlurb" class="phone-blurb"></p>
+        <div class="address" id="remoteAddress">Starting…</div>
+        <div class="phone-actions"><button type="button" id="phoneCopy" class="soft">COPY LINK</button><span id="phoneCopied" role="status" aria-live="polite"></span></div>
+        <p id="phoneSecure" class="phone-blurb"></p>
         <div class="security"><span>LOCAL NETWORK</span><b>TOKEN-PROTECTED</b></div>
       </aside>
     </div>
@@ -61,6 +92,8 @@
       <nav class="tabstrip" id="tabstrip">
         <button data-tab="visuals" class="active">VISUALS</button>
         <button data-tab="clips">CLIPS</button>
+        <button data-tab="oil">OIL</button>
+        <button data-tab="projector">PROJECTOR</button>
         <button data-tab="sound">SOUND</button>
         <button data-tab="ableton">ABLETON</button>
         <button data-tab="midi">MIDI</button>
@@ -70,7 +103,9 @@
       </nav>
 
     <section class="panel visual-engine tabpanel active" data-tab="visuals">
-      <div class="panel-head"><div><span>BLAIZE VISUAL ENGINE</span><b>32 original presets · TCP bridge</b></div><div id="blaizeStatus" class="bridge-status">CONNECTING</div></div>
+      <div class="panel-head"><div><span>BLAIZE VISUAL ENGINE</span><b>32 presets · runs in the Blaize window on your projector</b></div><div id="blaizeStatus" class="bridge-status">CONNECTING</div></div>
+      <div class="blaize-pads" id="blaizePads" role="group" aria-label="Blaize presets"></div>
+      <div class="blaize-colors" id="blaizeColors" role="group" aria-label="Blaize colour"></div>
       <div class="visual-grid">
         <label>PRESET <input id="visualPreset" type="range" min="0" max="31"><output id="visualPresetValue">00</output></label>
         <label>SPEED <input data-visual="speed" type="range" min="0" max="100"><output></output></label>
@@ -79,6 +114,55 @@
         <label>STROBE <input data-visual="strobe" type="range" min="0" max="100"><output></output></label>
         <label>SHADING <input data-visual="shading" type="range" min="0" max="100"><output></output></label>
         <button id="multicolor" class="soft">MULTICOLOR</button>
+      </div>
+    </section>
+
+    <section class="panel oil-panel tabpanel" data-tab="oil">
+      <div class="panel-head"><div><span>OIL LIGHTS</span><b>Digital liquid light show · its own engine, not Blaize</b></div><div id="oilState" class="bridge-status">OIL OFF</div></div>
+      <div class="oil-wrap">
+        <div class="oil-stage">
+          <canvas id="oilPreview" width="640" height="360" aria-label="Live preview of the oil lights"></canvas>
+          <div class="oil-stage-actions">
+            <button id="oilPower" class="oil-power" type="button" aria-pressed="false">OIL ON</button>
+            <button id="oilProjector" class="soft" type="button">OPEN PROJECTOR</button>
+          </div>
+        </div>
+        <div class="oil-side">
+          <div class="oil-looks" id="oilLooks" role="group" aria-label="Oil look"></div>
+          <div class="oil-faders">
+            <label>FLOW <input id="oilSpeed" type="range" min="0.05" max="2" step="0.01"><output for="oilSpeed"></output></label>
+            <label>BLOB SIZE <input id="oilScale" type="range" min="0.4" max="3" step="0.01"><output for="oilScale"></output></label>
+            <label>COLOUR SHIFT <input id="oilHue" type="range" min="0" max="1" step="0.01"><output for="oilHue"></output></label>
+            <label>GLOW <input id="oilAmount" type="range" min="0" max="1" step="0.01"><output for="oilAmount"></output></label>
+            <label>MOVES WITH MUSIC <input id="oilAudio" type="range" min="0" max="1" step="0.01"><output for="oilAudio"></output></label>
+            <label>OPACITY <input id="oilOpacity" type="range" min="0" max="1" step="0.01"><output for="oilOpacity"></output></label>
+          </div>
+        </div>
+      </div>
+      <p id="oilNote" class="deck-note">Oil runs in Firebird's own projector window, not in Blaize. If Blaize is fullscreen on the same projector, close Blaize or put it on another screen. Oil also plays on mapped surfaces, and MIDI pads can fire it. The beat gently presses the dish and never flashes. Blackout blanks it.</p>
+    </section>
+
+    <section class="panel projector-panel tabpanel" data-tab="projector">
+      <div class="panel-head"><div><span>PROJECTOR</span><b>Screen, test patterns and mapping</b></div><button id="mapEditor" class="soft">PROJECTION MAP EDITOR</button></div>
+      <div class="projector-bar">
+        <label>PROJECTOR SCREEN <select id="projectorDisplay" aria-label="Which screen is the projector"><option value="">Auto (first extra screen)</option></select></label>
+        <button id="projector" class="soft">OPEN PROJECTOR ↗</button>
+        <button id="projectorFull" class="soft" aria-pressed="false">FULLSCREEN</button>
+        <label>TEST <select id="projectorTest" aria-label="Projector test pattern"><option value="none">OFF</option><option value="grid">ALIGN GRID</option><option value="focus">FOCUS</option><option value="bars">COLOR BARS</option></select></label>
+        <button id="projectorClose" class="soft" hidden>CLOSE</button>
+        <button id="projectorRescan" class="soft" aria-label="Rescan screens">&#8635; RESCAN</button>
+        <span id="projectorStatus" class="bridge-status" role="status" aria-live="polite">PROJECTOR OFF</span>
+      </div>
+      <!-- Filled in by renderer.js from what Windows reports (see src/winscreens.js). -->
+      <div id="projectorHelp" class="proj-help" hidden>
+        <p id="projectorHelpTitle" class="proj-help-title"></p>
+        <p id="projectorHelpBody"></p>
+        <div class="proj-help-actions">
+          <button id="projectorExtend" class="proj-extend" type="button" hidden>SWITCH TO EXTEND</button>
+          <button id="projectorWinSettings" class="soft" type="button">DISPLAY SETTINGS</button>
+        </div>
+        <p id="projectorHelpNote" class="proj-help-note" role="status" aria-live="polite"></p>
+        <ol id="projectorHelpSteps"></ol>
       </div>
     </section>
 
@@ -114,7 +198,7 @@
     </section>
 
     <section class="panel fixtures tabpanel" data-tab="fixtures">
-      <div class="panel-head"><div><span>FIXTURES</span><b>Audience lights · DMX out · reacts to sound + beat</b></div><div class="fixture-actions"><label>MASTER <input id="master" type="range" min="0" max="100" value="82"></label><button id="arTrack" class="soft">AR TRACK ME</button><button id="arFilter" class="soft">AR FILTER 🎩</button><span id="arState" class="ar-state">AR OFF</span><button id="mapEditor" class="soft">PROJECTION MAP</button><button id="projector" class="soft">OPEN PROJECTOR ↗</button></div></div>
+      <div class="panel-head"><div><span>FIXTURES</span><b>Audience lights · DMX out · reacts to sound + beat</b></div><div class="fixture-actions"><label>MASTER <input id="master" type="range" min="0" max="100" value="82"></label><button id="arTrack" class="soft">AR TRACK ME</button><button id="arFilter" class="soft">AR FILTER 🎩</button><span id="arState" class="ar-state">AR OFF</span></div></div>
       <div class="dmx-bar">
         <label>DMX OUTPUT <select id="dmxOutput"><option value="none">OFF</option><option value="enttec">ENTTEC USB Pro</option><option value="artnet">Art-Net node</option></select></label>
         <label id="dmxPortWrap" hidden>PORT <select id="dmxPort"><option value="">Auto-detect ENTTEC</option></select></label>
@@ -138,10 +222,21 @@
             <option value="shownet">ShowNET</option>
           </select>
         </label>
-        <div class="laser-status"><span>INTERLOCK <b id="laserInterlock">—</b></span><span>OUTPUT <b id="laserOutput">OFF</b></span></div>
+        <div class="laser-status"><span>INTERLOCK <b id="laserInterlock">N/A</b></span><span>OUTPUT <b id="laserOutput">OFF</b></span></div>
         <button id="laserArm" class="laser-arm" disabled>ARM LASER</button>
       </div>
-      <p class="laser-note">Software can never fire alone — needs LASER_ENABLED + a live hardware interlock + a selected output + no blackout. Local operator only; blackout always disarms.</p>
+      <div class="laser-body">
+        <div class="laser-checks">
+          <p class="laser-checks-title">CAN IT ARM?</p>
+          <ul id="laserChecklist" class="laser-checklist"></ul>
+        </div>
+        <label class="laser-fx">INTENSITY <small>only while armed</small>
+          <input id="laserFx" type="range" min="0" max="100" value="0" disabled>
+          <output id="laserFxValue" for="laserFx">0</output>
+        </label>
+      </div>
+      <p id="laserOffNote" class="laser-off-note" hidden>Laser output is off in config (LASER_ENABLED). That is the safe default. Before it is turned on, a laser safety officer must check the hardware interlock, beam zones and e-stop (SAFETY.md section 2).</p>
+      <p class="laser-note">Software can never fire the laser alone. Blackout always disarms it.</p>
     </section>
 
     <section class="panel stream-panel tabpanel" data-tab="stream">
@@ -169,10 +264,50 @@
         <div><span>HIGH</span><em><i id="mHigh"></i></em></div>
         <div><span>LEVEL</span><em><i id="mLevel"></i></em></div>
       </div>
-      <p class="sound-note">Reacts the visuals to the music — Blaize, depth-FX, master. Sound drives visuals only; never blackout or the laser.</p>
+      <p class="sound-note">Makes Blaize, depth-FX and the master move with the music. Sound drives visuals only, never blackout or the laser.</p>
     </section>
     </div>
   </main>
+
+  <!-- Perform view: the stage screen. Big type, big pads, nothing to hunt for. -->
+  <div id="perform" class="perform" role="dialog" aria-modal="true" aria-labelledby="pfSong" hidden>
+    <header class="pf-top">
+      <h2 id="pfSong" class="pf-song">Firebird</h2>
+      <ul id="pfChips" class="pf-chips" aria-label="System status"></ul>
+      <button id="pfExit" class="pf-exit" type="button">EXIT <kbd>ESC</kbd></button>
+    </header>
+
+    <section class="pf-now" aria-label="Now playing">
+      <p class="pf-eyebrow">NOW</p>
+      <div id="pfScene" class="pf-scene" role="status" aria-live="polite">INTRO</div>
+      <p id="pfNext" class="pf-next"></p>
+    </section>
+
+    <section class="pf-tempo" aria-label="Tempo and timing">
+      <div id="pfBeats" class="pf-beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="pf-bpm"><b id="pfBpm">128</b><span>BPM</span></div>
+      <div class="pf-tools">
+        <button id="pfTap" class="pf-tool" type="button">TAP <kbd>T</kbd></button>
+        <button id="pfOne" class="pf-tool" type="button">THE ONE <kbd>D</kbd></button>
+        <div class="pf-quant" role="group" aria-label="When scenes change">
+          <button type="button" data-q="off" aria-pressed="true">NOW</button>
+          <button type="button" data-q="beat" aria-pressed="false">ON BEAT</button>
+          <button type="button" data-q="bar" aria-pressed="false">ON BAR</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="pf-pads" aria-label="Scenes">
+      <button type="button" class="pf-pad" data-pad="INTRO"><span class="pf-num">1</span><span class="pf-name">INTRO</span><span class="pf-sub">Low rise</span></button>
+      <button type="button" class="pf-pad" data-pad="HEAVY"><span class="pf-num">2</span><span class="pf-name">HEAVY</span><span class="pf-sub">Full impact</span></button>
+      <button type="button" class="pf-pad" data-pad="BREAKDOWN"><span class="pf-num">3</span><span class="pf-name">BREAKDOWN</span><span class="pf-sub">Half-time</span></button>
+      <button type="button" class="pf-pad" data-pad="AMBIENT"><span class="pf-num">4</span><span class="pf-name">AMBIENT</span><span class="pf-sub">Wide wash</span></button>
+      <button type="button" id="pfBlack" class="pf-pad pf-black"><span class="pf-num">SPACE</span><span class="pf-name">BLACKOUT</span><span class="pf-sub">Instant</span></button>
+    </section>
+  </div>
+
+  <script src="tempo.js"></script>
+  <script src="midimap.js"></script>
   <script src="soundmap.js"></script>
   <script src="clips.js"></script>
   <script src="shaders.js"></script>
@@ -182,6 +317,11 @@
   <script src="fixtures.js"></script>
   <script src="sound.js"></script>
   <script src="midi.js"></script>
+  <script src="perform.js"></script>
+  <script src="vendor/qrcode/qrcode.js"></script>
+  <script src="phonelinks.js"></script>
+  <script src="oil.js"></script>
+  <script src="paths.js"></script>
   <script src="armap.js"></script>
   <script src="ar.js"></script>
   <script src="renderer.js"></script>

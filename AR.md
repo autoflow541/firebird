@@ -19,16 +19,16 @@ Tracking uses **MediaPipe Pose** (Google Tasks Vision — current, maintained).
 tracking + projection needs the real webcam/projector to verify.
 
 ## MediaPipe assets (important for shows)
-By default `ar.js` loads MediaPipe from a **CDN** (needs internet the first run):
-- `window.FIREBIRD_MP_BASE` — tasks-vision bundle + wasm base
-  (default `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14`).
-- `window.FIREBIRD_MP_MODEL` — the pose `.task` model (default the Google-hosted
-  `pose_landmarker_lite`).
+AR works offline. `npm install` copies MediaPipe (`@mediapipe/tasks-vision`) and the
+`pose_landmarker_lite` model into `src/vendor/mediapipe/`
+(`scripts/vendor-mediapipe.js`), and both AR pages load only from there. Nothing is
+fetched from the internet, so a dropped connection cannot stop AR mid-show.
 
-For a **reliable offline show**, download these once and serve them locally, then
-set the two globals to the local paths (e.g. in a small inline script in
-`index.html`, or vendor under `vendor/mediapipe/`). Firebird runs fine without AR;
-if the assets can't load it just shows "AR unavailable".
+- `window.FIREBIRD_MP_BASE`: override the bundle + wasm folder.
+- `window.FIREBIRD_MP_MODEL`: override the pose `.task` model.
+
+Firebird runs fine without AR. If the files are missing (run `npm install` again),
+it shows "AR unavailable".
 
 ## Tuning (`window.FirebirdAR.config`)
 - `mode`: `"torso"` (shoulders+hips) or `"bbox"` (whole body).

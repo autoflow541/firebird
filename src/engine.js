@@ -26,13 +26,17 @@ const PRESET_BY_SCENE = { INTRO: 0, HEAVY: 10, BREAKDOWN: 20, AMBIENT: 26 };
 
 const VISUAL_LIMITS = {
   preset: [0, 31], speed: [0, 100], size: [0, 100],
-  brightness: [0, 100], strobe: [0, 100], shading: [0, 100]
+  brightness: [0, 100], strobe: [0, 100], shading: [0, 100],
+  // Blaize colour bank (tcp_notes.txt C32): 0 red, 1 yellow, 2 green, 3 cyan,
+  // 4 blue, 5 magenta, 6 white, 7 random.
+  color: [0, 7]
 };
 
 // Blaize channel numbers for continuous visual params (preset select is special).
 const BLAIZE_CH = { speed: 44, size: 45, brightness: 46, strobe: 47, shading: 50 };
 const BLAIZE_MULTICOLOR_CH = 36;
 const BLAIZE_BLACKOUT_CH = 37;
+const BLAIZE_COLOR_CH = 32;
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -49,10 +53,18 @@ function initialState() {
     elapsed: 0,
     audioReactive: true,
     master: 82,
+    // Live-play launch timing. quantize: "off" | "beat" | "bar" — when not "off", a
+    // scene pressed by the local operator or remote is staged in `pending` and lands
+    // on the next beat / bar line instead of instantly. `pulse` is the beat-in-bar
+    // (1..4) of the free-running beat clock; it keeps counting with no transport.
+    quantize: "off",
+    pending: null, // { scene } | null
+    pulse: 1,
     clockSource: "ableton", // overwritten from config by main.js
     blaize: {
       connected: false, host: "127.0.0.1", port: 17017,
-      preset: 0, speed: 30, size: 50, brightness: 100, strobe: 0, shading: 0, multicolor: false
+      preset: 0, speed: 30, size: 50, brightness: 100, strobe: 0, shading: 0, multicolor: false,
+      color: null // null = leave Blaize's own colour alone until the operator picks one
     },
     ableton: {
       connected: false, host: "", port: 42070, feedbackPort: 42071,
@@ -107,6 +119,36 @@ function canRelease(source, state, config) {
   return false;
 }
 
+const QUANTIZE_MODES = ["off", "beat", "bar"];
+
+// Stage a scene's look (never touches blackout — see SAFETY MODEL above).
+function applyScene(state, scene) {
+  state.scene = scene;
+  if (PRESET_BY_SCENE[scene] !== undefined) state.blaize.preset = PRESET_BY_SCENE[scene];
+}
+
+// Should this scene command wait for the beat? Only a human at the console or the
+// phone: Ableton (osc) is already musically timed, so delaying it would put the
+// look BEHIND the song, and timeline cues are timed by the clock itself. While a
+// blackout is latched there is nothing to see, so the scene is staged right away.
+function shouldQuantize(state, source) {
+  return state.quantize !== "off" && !state.blackout && (source === "local" || source === "remote");
+}
+
+// Called by main.js on every beat of the free-running beat clock, with the
+// beat-in-bar (1..4). Releases a pending scene on the next beat ("beat") or the
+// next bar line ("bar"). Returns true when a scene was launched, so the caller
+// knows outputs changed.
+function beatBoundary(state, beatInBar) {
+  state.pulse = beatInBar;
+  const p = state.pending;
+  if (!p) return false;
+  if (state.quantize === "bar" && beatInBar !== 1) return false;
+  applyScene(state, p.scene);
+  state.pending = null;
+  return true;
+}
+
 // Apply one command to `state` (mutating it). Returns a short list of human log
 // lines describing anything notable (e.g. an ignored unauthorized action).
 // `cmd` must carry `action`; `cmd.source` is "local" | "remote" | "osc" (default
@@ -153,14 +195,30 @@ function applyCommand(state, cmd, config) {
       const scene = String(cmd.value).toUpperCase();
       if (!SCENES.includes(scene)) break;
       if (scene === "BLACKOUT") {
+        // Blackout is NEVER quantized or queued: the safe direction is always instant.
         state.blackout = true;
         state.laser.armed = false;
+      } else if (scene !== state.scene && shouldQuantize(state, source)) {
+        // Stage it; the beat clock launches it. A later press replaces it.
+        state.pending = { scene };
       } else {
         // A scene NEVER releases a latched blackout. It only stages the look that
-        // will appear once blackout is (deliberately) released.
-        state.scene = scene;
-        if (PRESET_BY_SCENE[scene] !== undefined) state.blaize.preset = PRESET_BY_SCENE[scene];
+        // will appear once blackout is (deliberately) released. Pressing the scene
+        // that is already live also cancels anything pending.
+        applyScene(state, scene);
+        state.pending = null;
       }
+      break;
+    }
+    case "quantize": {
+      // Launch timing is a performance setting, not a safety one, so the local
+      // operator and the phone remote may change it. Sound and OSC may not.
+      if (source !== "local" && source !== "remote") { log.push(`blocked quantize from '${source}'`); break; }
+      const mode = String(cmd.value);
+      if (!QUANTIZE_MODES.includes(mode)) break;
+      state.quantize = mode;
+      // Never strand a staged scene: turning quantize off launches it now.
+      if (mode === "off" && state.pending) { applyScene(state, state.pending.scene); state.pending = null; }
       break;
     }
     case "togglePlay":
@@ -349,6 +407,8 @@ function deriveOutputs(state) {
   channels[BLAIZE_CH.brightness] = Math.round(state.blaize.brightness * master);
   channels[BLAIZE_CH.strobe] = blackout ? 0 : state.blaize.strobe;
   channels[BLAIZE_CH.shading] = state.blaize.shading;
+  // Colour only picks a hue; brightness (above) is what blackout forces to 0.
+  if (Number.isInteger(state.blaize.color)) channels[BLAIZE_COLOR_CH] = state.blaize.color;
 
   return {
     blaizeChannels: channels,
@@ -403,12 +463,14 @@ function loadShow(state, show) {
   }
   state.cueIndex = 0;
   state.elapsed = 0;
+  state.pending = null; // a scene staged under the old show must not launch into the new one
   // Deliberately untouched: blackout, laser, master, output selections.
   return true;
 }
 
 module.exports = {
-  SCENES, PRESET_BY_SCENE, VISUAL_LIMITS, BLAIZE_CH, BLAIZE_MULTICOLOR_CH, BLAIZE_BLACKOUT_CH,
+  SCENES, PRESET_BY_SCENE, VISUAL_LIMITS, BLAIZE_CH, BLAIZE_MULTICOLOR_CH, BLAIZE_BLACKOUT_CH, BLAIZE_COLOR_CH,
   initialState, applyCommand, tickInternalClock, deriveOutputs, canRelease, clamp,
+  beatBoundary, QUANTIZE_MODES,
   exportShow, loadShow
 };
