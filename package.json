@@ -1,6 +1,6 @@
 {
   "name": "firebird-show-control",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Auto-Flow Firebird — local-first live show control (Ableton clock, OSC, Blaize visuals) with a token-gated phone remote",
   "main": "src/main.js",
