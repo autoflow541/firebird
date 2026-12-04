@@ -32,6 +32,7 @@ function render(next) {
     input.nextElementSibling.textContent = `${input.value}%`;
   });
   document.querySelector("#multicolor").classList.toggle("active", next.blaize.multicolor);
+  renderBlaizePads(next.blaize);
   const total = (next.cues[next.cues.length - 1] && next.cues[next.cues.length - 1].time) || 104;
   document.querySelector("#playhead").style.left = `${Math.min(100, next.elapsed / total * 100)}%`;
   document.querySelector("#showName").textContent = next.song;
@@ -44,16 +45,93 @@ function render(next) {
   renderLaser(next.laser);
 }
 
+// --- Blaize: 32 big preset pads + the colour bank (tcp_notes.txt C0..C31, C32) ---
+const BLAIZE_COLORS = [
+  ["RED", "#ff3b3b"], ["YELLOW", "#ffd83b"], ["GREEN", "#3bdc6a"], ["CYAN", "#3be0ff"],
+  ["BLUE", "#3b6bff"], ["MAGENTA", "#ff3be0"], ["WHITE", "#ffffff"], ["RANDOM", null]
+];
+function buildBlaizePads() {
+  const pads = document.querySelector("#blaizePads");
+  pads.replaceChildren(...Array.from({ length: 32 }, (_, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "blaize-pad";
+    b.dataset.preset = String(i);
+    b.setAttribute("aria-pressed", "false");
+    b.setAttribute("aria-label", `Preset ${i}`);
+    b.textContent = String(i).padStart(2, "0");
+    b.onclick = () => window.showControl.command({ action: "visual", key: "preset", value: i });
+    return b;
+  }));
+  const colors = document.querySelector("#blaizeColors");
+  colors.replaceChildren(...BLAIZE_COLORS.map(([name, hex], i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "blaize-color";
+    b.dataset.color = String(i);
+    b.setAttribute("aria-pressed", "false");
+    const sw = document.createElement("span");
+    sw.className = "blaize-swatch" + (hex ? "" : " random");
+    sw.setAttribute("aria-hidden", "true");
+    if (hex) sw.style.background = hex;
+    b.append(sw, document.createTextNode(name));
+    b.onclick = () => window.showControl.command({ action: "visual", key: "color", value: i });
+    return b;
+  }));
+}
+function renderBlaizePads(blaize) {
+  document.querySelectorAll(".blaize-pad").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.preset) === blaize.preset)));
+  document.querySelectorAll(".blaize-color").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.color) === blaize.color)));
+}
+buildBlaizePads();
+
 function renderLaser(laser) {
   if (!laser) return;
-  // Most people don't have a laser — hide the whole panel unless it's enabled.
-  // Laser is a tab; show its tab only when enabled (most rigs have no laser).
+  // Most rigs have no laser: the LASER tab in the full console shows only when it is
+  // enabled. The LASER path always shows the panel, with the reason it cannot arm.
   const tab = document.querySelector("#laserTab");
   if (tab) tab.hidden = !laser.enabled;
-  if (!laser.enabled) return;
   const stateEl = document.querySelector("#laserState");
   const interlockOk = laser.interlock || !laser.requireInterlock;
   const armReady = laser.enabled && interlockOk && laser.output !== "none" && !state.blackout;
+  // Live checklist of every gate the engine enforces (engine.js "laser" arm). It only
+  // explains; the engine is still the one that refuses.
+  const checks = [
+    [laser.enabled, "Laser turned on in config (LASER_ENABLED)"],
+    [interlockOk, laser.requireInterlock ? "Hardware interlock present" : "Laser key is the hardware guard"],
+    [laser.output !== "none", "Output picked (DMX, ILDA or ShowNET)"],
+    [!state.blackout, "Master blackout is off"],
+    [true, "Armed from this computer (never the phone or MIDI)"]
+  ];
+  const list = document.querySelector("#laserChecklist");
+  list.replaceChildren(...checks.map(([ok, text]) => {
+    const li = document.createElement("li");
+    li.className = ok ? "ok" : "no";
+    const mark = document.createElement("span");
+    mark.className = "laser-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = ok ? "✓" : "✕";
+    const label = document.createElement("span");
+    label.textContent = text;
+    const sr = document.createElement("span");
+    sr.className = "sr-only";
+    sr.textContent = ok ? " (ready)" : " (not ready)";
+    li.append(mark, label, sr);
+    return li;
+  }));
+  document.querySelector("#laserOffNote").hidden = laser.enabled;
+  const fx = document.querySelector("#laserFx");
+  fx.disabled = !laser.armed;
+  if (document.activeElement !== fx) fx.value = laser.fx || 0;
+  document.querySelector("#laserFxValue").textContent = `${fx.value}%`;
+  if (!laser.enabled) {
+    stateEl.textContent = "DISABLED";
+    stateEl.className = "laser-state";
+    document.querySelector("#laserArm").disabled = true;
+    document.querySelector("#laserInterlock").textContent = "N/A";
+    document.querySelector("#laserOutput").textContent = "OFF";
+    return;
+  }
   stateEl.textContent = laser.armed ? "ARMED" : "SAFE HOLD";
   stateEl.className = "laser-state" + (laser.armed ? " armed" : " ready");
   document.querySelector("#laserInterlock").textContent = !laser.requireInterlock ? "KEY (hardware)" : laser.interlock ? "PRESENT" : "ABSENT";
@@ -261,6 +339,11 @@ document.querySelector("#laserOutputSelect").addEventListener("change", (event) 
   window.showControl.command({ action: "laser", key: "output", value: event.target.value });
 });
 document.querySelector("#laserArm").onclick = () => window.showControl.command({ action: "laser", key: "arm", value: !(state.laser && state.laser.armed) });
+// Intensity only moves an ARMED beam; the engine ignores it otherwise.
+document.querySelector("#laserFx").oninput = (event) => {
+  document.querySelector("#laserFxValue").textContent = `${event.target.value}%`;
+  window.showControl.command({ action: "laser", key: "fx", value: Number(event.target.value) });
+};
 
 // --- Streaming / OBS ---
 function renderObs(s) {

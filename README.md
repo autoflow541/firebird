@@ -28,9 +28,47 @@ npm.cmd start
 Verify the safety logic any time:
 
 ```bash
-npm test        # 10 safety-model unit tests (blackout latch, laser interlock, gate)
+npm test        # unit tests: safety model, oil lights, screens, phone light and more
 npm run check   # syntax-check every source file
 ```
+
+## Pick your path
+
+Every launch starts with **Which path tonight?** Pick a workspace and it fills the
+console with big controls for that job. **BLAIZE** is the default, so Enter goes
+straight in. Switch any time with **PATH** at the top. Arrow keys move, Enter picks,
+1 to 5 pick directly, and Escape keeps the current path.
+
+| Path | What you get |
+| --- | --- |
+| BLAIZE | 32 big preset pads, the Blaize colour bank, big speed/size/brightness/strobe/shading faders |
+| LASER | Arm state, output, a live "can it arm?" checklist and an intensity fader (works only while armed) |
+| OIL LIGHTS | A digital liquid light show: 5 looks, flow, blob size, colour shift, glow, music, opacity |
+| PROJECTION MAPPING | Projector screen and test patterns, the mapping editor, and the clip deck |
+| FULL CONSOLE | Every tool with the usual tabs |
+
+The transport, master **BLACKOUT** (SPACE) and the scene buttons are on every path.
+The last path you used gets focus next time.
+
+**Blaize and Oil are separate engines.** Blaize is its own program (the Processing
+sketch) that Firebird remote-controls; it draws in the Blaize window, which you put
+on the projector. Oil lights draw in Firebird's own projector window. If both are on
+the same projector, close one or put it on another screen.
+
+## Digital oil lights
+
+The 1960s liquid light show (dyed oil and water in a glass dish on an overhead
+projector), rendered on the GPU: blobs with the dark edge where oil meets water,
+dye density inside each blob, and the round dish. Looks: **Classic** (magenta,
+amber, blue), **Lava**, **Ocean**, **Psychedelic** (slowly cycling dyes) and
+**Colour wheel** (a turning glass wheel in front of the lens).
+
+- The beat gently "presses the dish" and bass makes the blobs breathe. It never
+  flashes, so it is safe for photosensitive audiences. Blackout blanks it.
+- It plays on a reserved clip deck layer, **Oil lights**, added on top the first
+  time you use it (no other layer moves). Each look is a clip in that row, so the
+  CLIPS grid, mapped surfaces, MIDI pads and the phone remote can fire it too.
+- Changing looks dissolves over 2.5 s, like a real liquid show.
 
 ## Safety at a glance
 
@@ -66,6 +104,11 @@ over TCP to `127.0.0.1:17017` and reconnects automatically, re-asserting the ful
 safe state (including blackout) after any reconnect. Protocol reference:
 `vendor/Blaize_V3_PWFB/tcp_notes.txt`. Scene→preset: Intro 0, Heavy 10,
 Breakdown 20, Ambient 26.
+
+The BLAIZE path has a pad for every preset (00 to 31) and the colour bank (`C32`:
+red, yellow, green, cyan, blue, magenta, white, random). Firebird sends no colour
+until you pick one, so Blaize keeps its own until then. Blackout still forces
+Blaize brightness to 0 whatever colour is picked.
 
 ## Clip deck (built-in visuals)
 
@@ -276,6 +319,8 @@ src/
   projector.js   full-screen projector output
   displays.js    projector display selection + hotplug refit (pure, unit-tested)
   winscreens.js  asks Windows which monitors are connected; Duplicate to Extend
+  paths.js       launch path chooser (Blaize default) and focused workspaces
+  oil.js         OIL LIGHTS workspace; drives the reserved "Oil lights" deck layer
   dmx.js         DMX frame builder, beat/flash limiter, ENTTEC + Art-Net framing (pure)
   dmxout.js      DMX transports (ENTTEC serial / Art-Net)
   fixtures.js    FIXTURES tab UI

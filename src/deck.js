@@ -19,10 +19,15 @@
   let preview = null;
 
   // ---- ops -----------------------------------------------------------------
+  const subscribers = [];
+  function notify() { subscribers.forEach((cb) => { try { cb(deck); } catch (e) { console.error(e); } }); }
   function op(o) {
-    if (!deck) return;
-    C.applyOp(deck, { ...o, shaderIds: S.ids }, { trusted: true });
+    if (!deck) return false;
+    const changed = C.applyOp(deck, { ...o, shaderIds: S.ids }, { trusted: true });
     window.showControl.deckOp(o);
+    if (preview) preview.setDeck(deck);
+    notify();
+    return changed;
   }
   let pendingClipOp = null;
   function editClip(patch) {
@@ -299,9 +304,12 @@
   }
   function stopPreview() { if (preview) preview.stop(); }
 
+  // Run the preview only while the deck panel is on screen (a tab click or a path
+  // can show it), so a hidden preview never spends GPU time.
   function onTab() {
-    const active = !!$('.tabpanel.active[data-tab="clips"]');
-    if (active) { renderGrid(); startPreview(); } else stopPreview();
+    const panel = $('.tabpanel[data-tab="clips"]');
+    const visible = !!(panel && panel.offsetParent !== null);
+    if (visible) { renderGrid(); startPreview(); } else stopPreview();
   }
 
   window.addEventListener("DOMContentLoaded", async () => {
@@ -311,9 +319,17 @@
     renderGrid();
     // Lets MIDI (Push 2 pads) trigger clips through the same path as a click.
     window.firebirdDeckOp = (o) => { op(o); renderGrid(); };
+    // The OIL workspace (oil.js) and the path switcher use the same deck, never a copy.
+    window.FirebirdDeck = {
+      op: (o) => { const r = op(o); renderGrid(); return r; },
+      get: () => deck,
+      subscribe: (cb) => { subscribers.push(cb); if (deck) cb(deck); },
+      refreshView: onTab
+    };
+    window.dispatchEvent(new Event("firebird:deck-ready"));
     $("#tabstrip").addEventListener("click", () => setTimeout(onTab, 0));
     // Ops from OSC / the phone remote arrive here; local ops are never echoed.
-    window.showControl.onDeck((next) => { deck = C.normalizeDeck(next, S.ids); if (preview) preview.setDeck(deck); renderGrid(); });
+    window.showControl.onDeck((next) => { deck = C.normalizeDeck(next, S.ids); if (preview) preview.setDeck(deck); renderGrid(); notify(); });
     window.showControl.onState((s) => {
       window.__lastState = s;
       if (preview) { preview.setBlackout(s.blackout); preview.setMaster(s.master / 100); preview.setClock(s.bpm, s.beat); }

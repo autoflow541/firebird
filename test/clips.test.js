@@ -197,4 +197,80 @@ test("shader library: unique ids, each fragment defines fx() and has header + ma
   assert.ok(/uMode == 7/.test(S.BLEND_FRAG), "blend shader covers all 8 modes");
 });
 
+// ---- Digital oil lights ----------------------------------------------------
+const oilLocal = { trusted: true };
+const oil = (d, o) => C.applyOp(d, { op: "oil", shaderIds: S.ids, ...o }, oilLocal);
+
+test("oil: every look is a real generator, and only oil looks get the oil() helper", () => {
+  for (const look of C.OIL_LOOKS) {
+    assert.ok(S.ids.includes(look.shader), look.shader);
+    assert.ok(/vec3 oil\(vec2 p, float t/.test(S.buildFragment(look.shader)), look.shader + " missing oil()");
+  }
+  assert.ok(!/vec3 oil\(/.test(S.buildFragment("plasma")), "non-oil shaders stay lean");
+});
+
+test("oil: first use adds ONE layer on top, so existing layer indexes never shift", () => {
+  const d = C.defaultDeck(S.ids);
+  const before = d.layers.map((l) => l.id);
+  assert.ok(oil(d, { look: "lava" }));
+  assert.deepStrictEqual(d.layers.slice(0, before.length).map((l) => l.id), before);
+  const L = d.layers[d.layers.length - 1];
+  assert.strictEqual(L.id, C.OIL_LAYER_ID);
+  assert.strictEqual(L.active, 1); // lava is column 1
+  assert.ok(L.fade >= 2, "slow liquid dissolve between looks");
+  oil(d, { look: "ocean" });
+  assert.strictEqual(d.layers.filter((l) => l.id === C.OIL_LAYER_ID).length, 1, "never a second oil layer");
+});
+
+test("oil: picking a look plays it; OFF stops; ON with no look plays Classic", () => {
+  const d = C.defaultDeck(S.ids);
+  oil(d, { on: true });
+  assert.strictEqual(C.oilState(d).look, "classic");
+  assert.strictEqual(C.oilState(d).on, true);
+  oil(d, { look: "psych" });
+  assert.strictEqual(C.oilState(d).look, "psych");
+  oil(d, { on: false });
+  assert.strictEqual(C.oilState(d).on, false);
+  assert.strictEqual(C.anyActive(d), false);
+  oil(d, { look: "wheel" });
+  assert.strictEqual(C.oilState(d).on, true);
+});
+
+test("oil: params apply to every look and are clamped; read back by oilState", () => {
+  const d = C.defaultDeck(S.ids);
+  oil(d, { look: "classic", params: { speed: 99, scale: 2, hue: 0.4, amount: 0.7, audio: 0 } });
+  const s = C.oilState(d);
+  assert.strictEqual(s.params.speed, 4); // clip speed cap
+  assert.strictEqual(s.params.scale, 2);
+  assert.strictEqual(s.params.hue, 0.4);
+  const L = d.layers[d.layers.length - 1];
+  C.OIL_LOOKS.forEach((_, col) => assert.strictEqual(L.clips[col].scale, 2));
+  oil(d, { params: { hue: 0.1 } }); // partial update keeps the rest
+  assert.strictEqual(C.oilState(d).params.scale, 2);
+  assert.strictEqual(C.oilState(d).params.hue, 0.1);
+});
+
+test("oil: columns after the looks are left alone for the operator", () => {
+  const d = C.defaultDeck(S.ids);
+  oil(d, { look: "classic" });
+  const i = d.layers.length - 1;
+  C.applyOp(d, { op: "clip", layer: i, col: 6, clip: { type: "solid", color: "#ff0000" }, shaderIds: S.ids }, oilLocal);
+  oil(d, { params: { speed: 1 } });
+  assert.strictEqual(d.layers[i].clips[6].type, "solid");
+});
+
+test("SAFETY: oil op is local-only, and a full deck is refused instead of overwritten", () => {
+  const d = C.defaultDeck(S.ids);
+  assert.strictEqual(C.applyOp(d, { op: "oil", look: "lava", shaderIds: S.ids }, { trusted: false }), false);
+  assert.strictEqual(C.oilState(d).exists, false);
+  const full = C.normalizeDeck({ columns: 8, layers: Array.from({ length: C.MAX_LAYERS }, (_, k) => ({ id: "L" + k })) }, S.ids);
+  assert.strictEqual(oil(full, { look: "lava" }), false);
+  assert.ok(full.layers.every((l) => l.id !== C.OIL_LAYER_ID));
+  // Remote may still fire an existing oil look like any clip.
+  oil(d, { on: false });
+  const i = d.layers.length - 1;
+  assert.ok(C.applyOp(d, { op: "trigger", layer: i, col: 2 }, { trusted: false }));
+  assert.strictEqual(C.oilState(d).look, "ocean");
+});
+
 console.log(`\n${passed} tests passed.`);

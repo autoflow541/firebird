@@ -176,7 +176,7 @@ function pushDeck(origin) {
 }
 function deckOp(op, origin) {
   const trusted = origin === "local";
-  const withIds = op && op.op === "clip" ? { ...op, shaderIds: shaders.ids } : op;
+  const withIds = op && (op.op === "clip" || op.op === "oil") ? { ...op, shaderIds: shaders.ids } : op;
   if (clips.applyOp(deck, withIds, { trusted })) {
     if (trusted && op.op !== "trigger" && op.op !== "column" && op.op !== "stop" && op.op !== "stopAll") saveDeckSoon();
     pushDeck(origin);

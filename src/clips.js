@@ -235,8 +235,71 @@
         if (!L.clips[op.col] && L.active === op.col) L.active = -1;
         return true;
       }
+      case "oil": {
+        if (!trusted) return false;
+        return applyOil(deck, op);
+      }
       default: return false;
     }
+  }
+
+  // ---- Digital oil lights --------------------------------------------------
+  // The OIL path owns one reserved deck layer (id "OIL", added on top the first time
+  // it is used, so no existing layer index shifts). Each look is a clip in its own
+  // column, so the deck grid, MIDI pads and the phone remote can fire them like any
+  // clip. A long fade gives the slow dissolve a real liquid show has.
+  const OIL_LAYER_ID = "OIL";
+  const OIL_LOOKS = [
+    { id: "classic", shader: "oilclassic", name: "Classic" },
+    { id: "lava", shader: "oillava", name: "Lava" },
+    { id: "ocean", shader: "oilocean", name: "Ocean" },
+    { id: "psych", shader: "oilpsych", name: "Psychedelic" },
+    { id: "wheel", shader: "oilwheel", name: "Colour wheel" }
+  ];
+  const OIL_DEFAULTS = { speed: 0.6, scale: 1, hue: 0, amount: 0.55, audio: 0.5 };
+  const OIL_FADE = 2.5;
+
+  function oilLayerIndex(deck) {
+    return deck && Array.isArray(deck.layers) ? deck.layers.findIndex((l) => l.id === OIL_LAYER_ID) : -1;
+  }
+
+  // What the OIL workspace should show, read back from the deck (the single source).
+  function oilState(deck) {
+    const i = oilLayerIndex(deck);
+    if (i < 0) return { exists: false, on: false, look: OIL_LOOKS[0].id, opacity: 1, params: { ...OIL_DEFAULTS } };
+    const L = deck.layers[i];
+    const first = L.clips.find((c) => c && c.type === "shader") || {};
+    const params = {};
+    for (const k of Object.keys(OIL_DEFAULTS)) params[k] = Number.isFinite(first[k]) ? first[k] : OIL_DEFAULTS[k];
+    const playing = L.active >= 0 && L.active < OIL_LOOKS.length && !L.bypass;
+    return { exists: true, on: playing, look: playing ? OIL_LOOKS[L.active].id : (OIL_LOOKS.find((o, k) => L.clips[k]) || OIL_LOOKS[0]).id, opacity: L.opacity, params };
+  }
+
+  // { op:"oil", look?, on?, params?:{speed,scale,hue,amount,audio}, opacity? } (local only)
+  function applyOil(deck, op) {
+    let i = oilLayerIndex(deck);
+    if (i < 0) {
+      if (deck.layers.length >= MAX_LAYERS) return false; // deck full: refuse rather than overwrite a layer
+      deck.layers.push(normalizeLayer({ id: OIL_LAYER_ID, name: "Oil lights", opacity: 1, blend: "normal", fade: OIL_FADE, active: -1 }, deck.layers.length, deck.columns, op.shaderIds));
+      i = deck.layers.length - 1;
+    }
+    const L = deck.layers[i];
+    const cur = oilState(deck).params;
+    const p = op.params && typeof op.params === "object" ? op.params : {};
+    const next = {};
+    for (const k of Object.keys(OIL_DEFAULTS)) next[k] = p[k] != null && Number.isFinite(Number(p[k])) ? Number(p[k]) : cur[k];
+    // (Re)write every look cell with the shared params; columns past the looks are the operator's own.
+    OIL_LOOKS.forEach((look, col) => {
+      if (col >= deck.columns) return;
+      L.clips[col] = normalizeClip({ type: "shader", shader: look.shader, name: look.name, ...next }, op.shaderIds);
+    });
+    if (op.opacity != null) L.opacity = clamp(num(op.opacity, L.opacity), 0, 1);
+    const col = OIL_LOOKS.findIndex((o) => o.id === op.look);
+    if (op.on === false) L.active = -1;                                 // OFF fades out (layer fade)
+    else if (col >= 0 && col < deck.columns) L.active = col;            // picking a look plays it
+    else if (op.on === true && L.active < 0) L.active = 0;              // ON with no look: Classic
+    if (op.on === true || col >= 0) L.bypass = false;
+    return true;
   }
 
   // Any layer actually producing output?
@@ -254,7 +317,8 @@
   const api = {
     BLEND_MODES, SOURCE_TYPES, MAX_LAYERS, MAX_COLUMNS, MAX_FX, MAX_FADE, FX_TYPES, FX_INDEX, FX_MODS, EFFECTS, REMOTE_OPS,
     defaultEffect, normalizeEffect, GLSL_TEMPLATE, MAX_CODE,
-    defaultClip, normalizeClip, normalizeDeck, defaultDeck, applyOp, anyActive, exportDeck
+    defaultClip, normalizeClip, normalizeDeck, defaultDeck, applyOp, anyActive, exportDeck,
+    OIL_LAYER_ID, OIL_LOOKS, OIL_DEFAULTS, oilState
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.FirebirdClips = api;

@@ -342,4 +342,25 @@ test("beatBoundary tracks the beat-in-bar for the display; loading a show clears
   assert.strictEqual(s.pending, null);
 });
 
+test("Blaize colour bank: nothing sent until picked, then C32 with 0..7 only", () => {
+  const s = engine.initialState();
+  assert.strictEqual(engine.deriveOutputs(s).blaizeChannels[engine.BLAIZE_COLOR_CH], undefined);
+  engine.applyCommand(s, { action: "visual", key: "color", value: 4, source: "local" }, cfg);
+  assert.strictEqual(engine.deriveOutputs(s).blaizeChannels[32], 4);
+  engine.applyCommand(s, { action: "visual", key: "color", value: 99, source: "local" }, cfg);
+  assert.strictEqual(s.blaize.color, 7);
+  engine.applyCommand(s, { action: "visual", key: "color", value: -3, source: "remote" }, cfg);
+  assert.strictEqual(s.blaize.color, 0);
+});
+
+test("Blaize colour never lights a blacked-out rig (brightness is still forced to 0)", () => {
+  const s = engine.initialState();
+  engine.applyCommand(s, { action: "blackout", value: true, source: "local" }, cfg);
+  engine.applyCommand(s, { action: "visual", key: "color", value: 6, source: "local" }, cfg);
+  const out = engine.deriveOutputs(s);
+  assert.strictEqual(out.blaizeChannels[engine.BLAIZE_CH.brightness], 0);
+  assert.strictEqual(out.blaizeChannels[engine.BLAIZE_BLACKOUT_CH], 1);
+  assert.strictEqual(s.blackout, true);
+});
+
 console.log(`\n${passed} tests passed.`);

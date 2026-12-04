@@ -26,13 +26,17 @@ const PRESET_BY_SCENE = { INTRO: 0, HEAVY: 10, BREAKDOWN: 20, AMBIENT: 26 };
 
 const VISUAL_LIMITS = {
   preset: [0, 31], speed: [0, 100], size: [0, 100],
-  brightness: [0, 100], strobe: [0, 100], shading: [0, 100]
+  brightness: [0, 100], strobe: [0, 100], shading: [0, 100],
+  // Blaize colour bank (tcp_notes.txt C32): 0 red, 1 yellow, 2 green, 3 cyan,
+  // 4 blue, 5 magenta, 6 white, 7 random.
+  color: [0, 7]
 };
 
 // Blaize channel numbers for continuous visual params (preset select is special).
 const BLAIZE_CH = { speed: 44, size: 45, brightness: 46, strobe: 47, shading: 50 };
 const BLAIZE_MULTICOLOR_CH = 36;
 const BLAIZE_BLACKOUT_CH = 37;
+const BLAIZE_COLOR_CH = 32;
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -59,7 +63,8 @@ function initialState() {
     clockSource: "ableton", // overwritten from config by main.js
     blaize: {
       connected: false, host: "127.0.0.1", port: 17017,
-      preset: 0, speed: 30, size: 50, brightness: 100, strobe: 0, shading: 0, multicolor: false
+      preset: 0, speed: 30, size: 50, brightness: 100, strobe: 0, shading: 0, multicolor: false,
+      color: null // null = leave Blaize's own colour alone until the operator picks one
     },
     ableton: {
       connected: false, host: "", port: 42070, feedbackPort: 42071,
@@ -402,6 +407,8 @@ function deriveOutputs(state) {
   channels[BLAIZE_CH.brightness] = Math.round(state.blaize.brightness * master);
   channels[BLAIZE_CH.strobe] = blackout ? 0 : state.blaize.strobe;
   channels[BLAIZE_CH.shading] = state.blaize.shading;
+  // Colour only picks a hue; brightness (above) is what blackout forces to 0.
+  if (Number.isInteger(state.blaize.color)) channels[BLAIZE_COLOR_CH] = state.blaize.color;
 
   return {
     blaizeChannels: channels,
@@ -462,7 +469,7 @@ function loadShow(state, show) {
 }
 
 module.exports = {
-  SCENES, PRESET_BY_SCENE, VISUAL_LIMITS, BLAIZE_CH, BLAIZE_MULTICOLOR_CH, BLAIZE_BLACKOUT_CH,
+  SCENES, PRESET_BY_SCENE, VISUAL_LIMITS, BLAIZE_CH, BLAIZE_MULTICOLOR_CH, BLAIZE_BLACKOUT_CH, BLAIZE_COLOR_CH,
   initialState, applyCommand, tickInternalClock, deriveOutputs, canRelease, clamp,
   beatBoundary, QUANTIZE_MODES,
   exportShow, loadShow

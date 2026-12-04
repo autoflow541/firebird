@@ -22,7 +22,7 @@ h1 { font-size:58px;margin:4px 0 12px;letter-spacing:-.045em;line-height:1; }
 .round { width:38px;height:38px;border-radius:50%;border:1px solid #3a3b43;background:#eee9df;color:#111;padding-left:4px; }
 .transport strong { font-family:Consolas;font-size:17px; }.transport small { color:var(--muted); }
 .beat-grid { display:flex;gap:4px;margin-left:12px; }.beat-grid i { width:5px;height:18px;background:#2d2e36;border-radius:4px }.beat-grid i.on { background:var(--red);box-shadow:0 0 9px #ee365999; }
-.bpm { display:flex;align-items:center;background:#13141a;border:1px solid #2a2b33;border-radius:3px;padding:6px 9px; }.bpm input { width:40px;background:transparent;border:0;color:white;font-weight:700;min-height:24px }.bpm span {font-size:8px;color:var(--muted);letter-spacing:.15em}
+.bpm { display:flex;align-items:center;background:#13141a;border:1px solid #2a2b33;border-radius:3px;padding:6px 9px; }.bpm input { width:58px;background:transparent;border:0;color:white;font-weight:700;min-height:24px }.bpm span {font-size:8px;color:var(--muted);letter-spacing:.15em}
 .soft { border:1px solid #34353e;background:#17181e;border-radius:3px;font-size:9px;letter-spacing:.13em;padding:10px 13px;font-weight:700; }
 .blackout { width:230px;height:86px;border:1px solid #642335;background:linear-gradient(140deg,#241016,#120c10);color:var(--red);font-size:20px;font-weight:900;letter-spacing:.1em;box-shadow:inset 0 0 35px #e91f4611; }
 .blackout span,.blackout small { display:block;font-size:8px;letter-spacing:.2em;color:#e0a6b0;margin:0 0 7px }.blackout small { margin:8px 0 0;color:#d29aa2 }.blackout.active { background:#ee3659;color:white;box-shadow:0 0 25px #ee365955; }
@@ -379,3 +379,120 @@ body.perform-open{ overflow:hidden; }
 /* Consistent button affordance across the console. */
 .soft{ transition:border-color .12s, color .12s, background .12s; }
 .soft:hover{ border-color:#52535e; color:#e8e9ee; }
+
+/* ===========================================================================
+   PATHS: launch chooser + one big focused workspace per path (paths.js).
+   =========================================================================== */
+.sr-only{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+
+.path-btn{ -webkit-app-region:no-drag; margin-left:22px; border:1px solid #5a4718; background:#1a150a; color:#d7d3ca; border-radius:3px; font-size:10px; letter-spacing:.16em; font-weight:700; padding:9px 14px; min-height:36px; }
+.path-btn b{ color:var(--af-gold); margin-left:6px; letter-spacing:.12em; }
+.path-btn:hover{ border-color:var(--af-gold); }
+
+.path-chooser{ position:fixed; inset:0; z-index:100; background:radial-gradient(circle at 20% 0,#231a0b 0,transparent 40%),rgba(6,7,10,.97); display:grid; place-items:center; padding:24px 16px; overflow:auto; }
+.path-chooser[hidden]{ display:none; }
+.path-inner{ width:min(1100px,100%); }
+.path-inner h2{ margin:8px 0 6px; font-size:clamp(28px,4vw,46px); letter-spacing:.02em; color:var(--cream); }
+.path-lede{ margin:0 0 26px; color:#c3c4cc; font-size:15px; line-height:1.5; max-width:62ch; }
+.path-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; }
+.path-card{ position:relative; text-align:left; min-height:180px; padding:22px 20px 20px; background:linear-gradient(160deg,#17181f,#0f1015); border:1px solid #2c2d36; border-left:4px solid var(--pc,#6b6d78); border-radius:4px; color:var(--cream); display:flex; flex-direction:column; gap:10px; }
+.path-card b{ font-size:22px; letter-spacing:.06em; }
+.path-card small{ color:#c3c4cc; font-size:13px; line-height:1.45; }
+.path-key{ position:absolute; top:12px; right:14px; font:12px Consolas,monospace; color:#a2a4ae; border:1px solid #3a3b45; border-radius:3px; padding:2px 7px; }
+.path-default{ margin-top:auto; align-self:flex-start; font-style:normal; font-size:10px; letter-spacing:.18em; font-weight:800; color:#141414; background:var(--af-gold); padding:4px 8px; border-radius:2px; }
+.path-card:hover{ border-color:var(--pc,#6b6d78); background:linear-gradient(160deg,#1d1e27,#121318); }
+.path-card:focus-visible{ outline:3px solid #ffffff; outline-offset:3px; }
+.path-card.current::after{ content:"LAST USED"; position:absolute; bottom:14px; right:14px; font-size:9px; letter-spacing:.16em; color:#a2a4ae; }
+.path-card[data-path="blaize"]{ --pc:var(--af-gold); }
+.path-card[data-path="laser"]{ --pc:var(--red); }
+.path-card[data-path="oil"]{ --pc:#ff8c0d; }
+.path-card[data-path="mapping"]{ --pc:var(--violet); }
+.path-card[data-path="all"]{ --pc:#6b6d78; }
+.path-foot{ margin:18px 0 0; color:#a2a4ae; font-size:12px; }
+body.choosing{ overflow:hidden; }
+
+/* In a path, only that path's panels show (tabs and the timeline/phone row hide). */
+body.path-mode .tabstrip,
+body.path-mode .workspace{ display:none; }
+body.path-mode .tabpanel{ display:none; }
+body.path-mode .tabpanel.path-show{ display:block; margin-bottom:12px; }
+body.path-mode .tabpanel.path-show .panel-head span{ font-size:12px; }
+body.path-mode .tabpanel.path-show .panel-head b{ font-size:17px; }
+
+/* --- Blaize: 32 preset pads, colour bank, big faders --- */
+.blaize-pads{ display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; margin:0 0 14px; }
+.blaize-pad{ min-height:48px; border:1px solid #2f3039; background:#15161c; border-radius:3px; color:#d7d3ca; font:700 15px Consolas,monospace; letter-spacing:.04em; }
+.blaize-pad:hover{ border-color:#5a4718; }
+.blaize-pad[aria-pressed="true"]{ background:var(--af-gold); border-color:var(--af-gold); color:#141414; }
+.blaize-colors{ display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; }
+.blaize-color{ display:inline-flex; align-items:center; gap:9px; min-height:40px; padding:6px 14px 6px 8px; border:1px solid #2f3039; background:#15161c; border-radius:3px; color:#d7d3ca; font-size:11px; font-weight:800; letter-spacing:.12em; }
+.blaize-color[aria-pressed="true"]{ border-color:var(--af-gold); box-shadow:inset 0 0 0 1px var(--af-gold); color:#fff; }
+.blaize-swatch{ width:24px; height:24px; border-radius:50%; border:1px solid #ffffff40; flex:0 0 auto; }
+.blaize-swatch.random{ background:conic-gradient(#ff3b3b,#ffd83b,#3bdc6a,#3be0ff,#3b6bff,#ff3be0,#ff3b3b); }
+
+body.path-mode[data-path="blaize"] .blaize-pads{ gap:8px; }
+body.path-mode[data-path="blaize"] .blaize-pad{ min-height:76px; font-size:24px; }
+body.path-mode[data-path="blaize"] .blaize-color{ min-height:56px; font-size:13px; padding:8px 18px 8px 10px; }
+body.path-mode[data-path="blaize"] .blaize-swatch{ width:32px; height:32px; }
+body.path-mode[data-path="blaize"] .visual-grid{ grid-template-columns:repeat(5,minmax(0,1fr)) auto; gap:22px; }
+body.path-mode[data-path="blaize"] .visual-grid label{ font-size:12px; color:#c3c4cc; }
+body.path-mode[data-path="blaize"] .visual-grid input[type=range]{ height:44px; margin-top:6px; }
+body.path-mode[data-path="blaize"] .visual-grid output{ font-size:18px; }
+body.path-mode[data-path="blaize"] #multicolor{ min-height:64px; font-size:13px; padding:12px 22px; }
+body.path-mode[data-path="blaize"] .visual-grid label:first-child{ display:none; } /* the pads replace the preset slider */
+
+/* --- Oil lights --- */
+.oil-panel{ --accent:#ff8c0d; }
+.oil-wrap{ display:grid; grid-template-columns:minmax(0,3fr) minmax(260px,2fr); gap:18px; }
+.oil-stage canvas{ display:block; width:100%; aspect-ratio:16/9; height:auto; background:#000; border:1px solid #262730; border-radius:4px; }
+.oil-stage-actions{ display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+.oil-power{ min-height:52px; padding:12px 26px; border:1px solid #6b3d0a; background:#1d1207; color:#ffb35c; font-size:14px; font-weight:900; letter-spacing:.14em; border-radius:3px; }
+.oil-power.on{ background:#ff8c0d; border-color:#ff8c0d; color:#141414; }
+.oil-looks{ display:grid; grid-template-columns:repeat(auto-fill,minmax(112px,1fr)); gap:8px; margin-bottom:16px; }
+.oil-look{ display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 8px; min-height:104px; border:1px solid #2f3039; background:#15161c; border-radius:4px; color:#d7d3ca; font-size:11px; letter-spacing:.1em; }
+.oil-look[aria-pressed="true"]{ border-color:#ff8c0d; box-shadow:inset 0 0 0 1px #ff8c0d; color:#fff; }
+.oil-swatch{ width:52px; height:52px; border-radius:50%; border:1px solid #ffffff30; }
+.oil-faders{ display:grid; grid-template-columns:1fr 1fr; gap:14px 18px; }
+.oil-faders label{ font-size:10px; letter-spacing:.14em; color:#c3c4cc; }
+.oil-faders input{ display:block; width:100%; margin-top:6px; height:32px; accent-color:#ff8c0d; }
+.oil-faders output{ font:12px Consolas,monospace; color:#d7d3ca; }
+body.path-mode[data-path="oil"] .oil-look{ min-height:128px; font-size:13px; }
+body.path-mode[data-path="oil"] .oil-swatch{ width:64px; height:64px; }
+body.path-mode[data-path="oil"] .oil-faders label{ font-size:12px; }
+body.path-mode[data-path="oil"] .oil-faders input{ height:44px; }
+body.path-mode[data-path="oil"] .oil-power{ min-height:64px; font-size:16px; }
+
+/* --- Projector panel --- */
+.projector-panel{ --accent:var(--violet); }
+
+/* --- Laser: arm checklist + intensity --- */
+.laser-body{ display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,1fr); gap:20px; margin-top:16px; }
+.laser-checks-title{ margin:0 0 8px; font-size:10px; letter-spacing:.18em; color:#a2a4ae; font-weight:700; }
+.laser-checklist{ list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+.laser-checklist li{ display:flex; gap:10px; align-items:center; font-size:13px; color:#d7d3ca; padding:8px 10px; background:#13141a; border:1px solid #23242c; border-radius:3px; }
+.laser-mark{ font-weight:900; width:20px; text-align:center; }
+.laser-checklist li.ok .laser-mark{ color:var(--green); }
+.laser-checklist li.no .laser-mark{ color:#ff6b84; }
+.laser-fx{ display:block; font-size:10px; letter-spacing:.16em; color:#c3c4cc; }
+.laser-fx small{ letter-spacing:.04em; color:#a2a4ae; margin-left:6px; }
+.laser-fx input{ display:block; width:100%; height:40px; margin-top:8px; accent-color:var(--red); }
+.laser-fx input:disabled{ opacity:.45; }
+.laser-fx output{ font:14px Consolas,monospace; color:#d7d3ca; }
+.laser-off-note{ margin:14px 0 0; padding:12px 14px; background:#16130c; border:1px solid #503d20; border-left:3px solid var(--amber); color:var(--cream); font-size:12px; line-height:1.55; }
+.laser-off-note[hidden]{ display:none; }
+body.path-mode[data-path="laser"] .laser-state{ font-size:14px; padding:10px 18px; }
+body.path-mode[data-path="laser"] .laser-arm{ font-size:18px; padding:18px 34px; min-height:64px; }
+body.path-mode[data-path="laser"] .laser-checklist li{ font-size:15px; padding:12px 14px; }
+body.path-mode[data-path="laser"] .laser-output-select{ font-size:15px; padding:12px 16px; }
+
+@media (max-width:900px){
+  .blaize-pads{ grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .oil-wrap, .laser-body{ grid-template-columns:1fr; }
+  body.path-mode[data-path="blaize"] .visual-grid{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .path-btn{ margin-left:10px; }
+}
+/* Mapping path: bigger hit areas on the clip deck's layer sliders and selects. */
+body.path-mode[data-path="mapping"] .deck-panel input[type=range]{ height:28px; }
+body.path-mode[data-path="mapping"] .deck-panel select{ min-height:30px; }
+body.path-mode[data-path="mapping"] .projector-panel select,
+body.path-mode[data-path="mapping"] .projector-panel button{ min-height:40px; }
