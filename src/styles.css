@@ -172,6 +172,13 @@ body.remote { padding:18px;max-width:520px;margin:auto;background:radial-gradien
 .insp-row output{ font:10px Consolas,monospace; color:#d7d3ca; text-align:right; }
 .insp-row.chk{ grid-template-columns:auto; display:flex; gap:8px; align-items:center; }
 .insp-path{ font:10px Consolas,monospace; color:#9092a0; word-break:break-all; }
+.screen-banner{display:flex;align-items:center;gap:16px;padding:12px 18px;background:#2a1d06;border-bottom:2px solid #d4a017;color:#fff4d6;font-size:15px}
+.screen-banner[hidden]{display:none}
+.screen-banner p{margin:0;flex:1}
+.screen-banner button{min-height:44px;padding:0 18px;background:#d4a017;color:#14100a;border:0;font-weight:700;letter-spacing:.08em;cursor:pointer}
+.screen-banner button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.blaize-offline{margin:0 0 12px;padding:12px 14px;border:1px solid #6b5220;background:#1b150a;color:#f0d9a6;font-size:14px;line-height:1.45}
+.blaize-offline[hidden]{display:none}
 .deck-note{ margin:14px 0 0; color:#9092a0; font-size:9px; line-height:1.5; }
 @media(max-width:1150px){ .deck-wrap{ grid-template-columns:1fr; } }
 

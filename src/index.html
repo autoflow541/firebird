@@ -24,6 +24,11 @@
       <p class="path-foot">Arrow keys move, Enter picks, or press 1 to 5.</p>
     </div>
   </div>
+  <!-- Shown on every path when the projector is plugged in but Windows is mirroring. -->
+  <div id="screenBanner" class="screen-banner" hidden>
+    <p id="screenBannerText" role="status" aria-live="polite"></p>
+    <button id="screenBannerExtend" type="button">SWITCH TO EXTEND</button>
+  </div>
   <header class="topbar">
     <div class="brand"><span class="brand-mark">F</span><div><b>FIREBIRD</b><small>AUTO-FLOW · SHOW CONTROL</small></div></div>
     <button id="pathBtn" class="path-btn" type="button" aria-haspopup="dialog" title="Switch workspace">PATH <b id="pathName">BLAIZE</b></button>
@@ -104,6 +109,7 @@
 
     <section class="panel visual-engine tabpanel active" data-tab="visuals">
       <div class="panel-head"><div><span>BLAIZE VISUAL ENGINE</span><b>32 presets · runs in the Blaize window on your projector</b></div><div id="blaizeStatus" class="bridge-status">CONNECTING</div></div>
+      <p id="blaizeOffline" class="blaize-offline" hidden>Blaize is not running on this computer, so these pads have nothing to control yet. Blaize is a separate program and is not in the Firebird download. Until it runs, the projector shows Firebird's own visuals.</p>
       <div class="blaize-pads" id="blaizePads" role="group" aria-label="Blaize presets"></div>
       <div class="blaize-colors" id="blaizeColors" role="group" aria-label="Blaize colour"></div>
       <div class="visual-grid">
