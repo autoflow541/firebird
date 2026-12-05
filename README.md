@@ -252,7 +252,7 @@ path says so and has a SWITCH TO EXTEND button.
 **OPEN PROJECTOR** (PROJECTOR tab) puts the full-frame look, clip deck and mapped
 surfaces on the physical projector. Pick which screen is the projector in the
 **PROJECTOR SCREEN** list; the choice is saved in `firebird.projector.json`
-(in the repo folder when run from source, in `%APPDATA%\Firebird Show Control` in
+(in the repo folder when run from source, in `%APPDATA%\firebird-show-control` in
 the downloaded build).
 
 - **Auto** uses the first screen that is not your main screen, so a plugged-in
