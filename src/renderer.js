@@ -17,6 +17,7 @@ function render(next) {
   document.querySelector("#master").value = next.master;
   document.querySelector("#blaizeStatus").textContent = next.blaize.connected ? "BLAIZE ONLINE" : "BLAIZE OFFLINE · START SKETCH";
   document.querySelector("#blaizeStatus").classList.toggle("online", next.blaize.connected);
+  document.querySelector("#blaizeOffline").hidden = !!next.blaize.connected;
   document.querySelector("#abletonStatus").textContent = next.ableton.connected ? `ABLETON ONLINE · ${next.ableton.host}` : "WAITING FOR OSC";
   document.querySelector("#abletonStatus").classList.toggle("online", next.ableton.connected);
   document.querySelector("#abletonTop").textContent = next.ableton.connected ? "LIVE" : "WAITING";
@@ -256,6 +257,33 @@ function listNames(names) {
   if (names.length === 1) return names[0];
   return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
 }
+// The projector is plugged in but Windows mirrors it: say so on every path, with the
+// one-click fix, because otherwise the projector just shows the desktop.
+const screenBanner = document.querySelector("#screenBanner");
+const screenBannerText = document.querySelector("#screenBannerText");
+const screenBannerExtend = document.querySelector("#screenBannerExtend");
+screenBannerExtend.onclick = async () => {
+  if (!window.showControl.extendDesktop) return;
+  screenBannerExtend.disabled = true;
+  screenBannerExtend.textContent = "SWITCHING...";
+  let result = null;
+  try { result = await window.showControl.extendDesktop(); } catch { result = null; }
+  screenBannerExtend.disabled = false;
+  screenBannerExtend.textContent = "SWITCH TO EXTEND";
+  if (!result || !result.ok) screenBannerText.textContent = "Windows did not switch. Press Win + P and pick Extend.";
+};
+function renderScreenBanner(s, single) {
+  const state = s.check && s.check.state;
+  const show = single && (state === "duplicate" || state === "one-only");
+  const wasHidden = screenBanner.hidden;
+  screenBanner.hidden = !show;
+  if (!show) return;
+  screenBannerExtend.hidden = !s.check.canExtend;
+  if (wasHidden) screenBannerText.textContent = state === "duplicate"
+    ? "Your projector is copying this screen. Switch to Extend so Firebird can use it."
+    : "Your projector is plugged in but switched off in Windows. Switch to Extend so Firebird can use it.";
+}
+
 function renderProjectorHelp(s, single) {
   projectorHelp.hidden = !single;
   if (!single) { projectorHelpNote.textContent = ""; return null; }
@@ -293,6 +321,7 @@ function renderProjectorStatus(s) {
   // wrong port, projector off). Say what to do instead of just "1 screen".
   const single = s.displays.length < 2;
   const help = renderProjectorHelp(s, single);
+  renderScreenBanner(s, single);
   if (single) {
     projectorStatusEl.classList.add("warn");
     projectorStatusEl.textContent = s.open ? "ONLY 1 SCREEN · output is on your main screen" : help.status;

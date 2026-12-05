@@ -242,9 +242,18 @@ phone in a pocket will not work. Mic latency differs by phone and is not calibra
 
 ## Projector output + connection
 
-**OPEN PROJECTOR** (FIXTURES tab) puts the full-frame look, clip deck and mapped
+**The projector fills itself.** When Firebird starts with a second screen, or one
+is plugged in, it opens its output fullscreen on that screen and keeps the keyboard
+on the console. It stays out of the way when Blaize is running (Blaize owns the
+projector then), and after you close it, it stays closed until a screen is plugged
+in again. If the projector is plugged in but Windows is mirroring, a banner on every
+path says so and has a SWITCH TO EXTEND button.
+
+**OPEN PROJECTOR** (PROJECTOR tab) puts the full-frame look, clip deck and mapped
 surfaces on the physical projector. Pick which screen is the projector in the
-**PROJECTOR SCREEN** list; the choice is saved in `firebird.projector.json`.
+**PROJECTOR SCREEN** list; the choice is saved in `firebird.projector.json`
+(in the repo folder when run from source, in `%APPDATA%\Firebird Show Control` in
+the downloaded build).
 
 - **Auto** uses the first screen that is not your main screen, so a plugged-in
   projector is picked up with no setup. Choose a specific screen to pin it.

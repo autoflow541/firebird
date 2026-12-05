@@ -119,7 +119,7 @@ const defaults = {
 
 function loadFile() {
   try {
-    const file = path.join(__dirname, "..", "firebird.config.json");
+    const file = path.join(process.env.FIREBIRD_DATA_DIR || path.join(__dirname, ".."), "firebird.config.json");
     if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch (error) {
     console.warn("[config] ignoring invalid firebird.config.json:", error.message);

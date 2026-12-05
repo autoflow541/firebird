@@ -8,6 +8,13 @@ const net = require("net");
 const dgram = require("dgram");
 const crypto = require("crypto");
 
+// Where settings, mapping, deck and captures live. From source: the repo folder, as
+// before. In the downloaded build the app folder is read-only (and the portable exe
+// unpacks to a new temp folder every run), so use the per-user app data folder.
+const DATA_DIR = app.isPackaged ? app.getPath("userData") : path.join(__dirname, "..");
+process.env.FIREBIRD_DATA_DIR = DATA_DIR;
+const dataPath = (...parts) => path.join(DATA_DIR, ...parts);
+
 const { config } = require("./config");
 const engine = require("./engine");
 const obs = require("./obs");
@@ -34,6 +41,11 @@ let projectorPrefs = { displayId: null, fullscreen: null };
 // Projector test pattern: "none" | "grid" | "focus" | "bars". Setup overlay only
 // (blackout still blanks it); not persisted — a show never starts on a test card.
 let projectorTest = "none";
+// Auto-open: when a second screen (the projector) is there, Firebird fills it on its
+// own instead of leaving the desktop showing. projectorAuto = the open window came from
+// auto-open (so Blaize may take the projector back). projectorDismissed = the operator
+// closed it, so stay closed until a screen is plugged in again.
+let projectorAuto = false, projectorDismissed = false, projectorClosingQuietly = false;
 let server;
 let tlsServer; // HTTPS twin of `server` (phone mic + wake lock need a secure page)
 let blaizeSocket;
@@ -72,7 +84,7 @@ const audioTarget = { level: 0, bass: 0, mid: 0, high: 0, at: 0 };
 let identify = null; // { id, until }
 let lastDmxTick = Date.now();
 
-function dmxFile() { return path.join(__dirname, "..", "firebird.dmx.json"); }
+function dmxFile() { return dataPath("firebird.dmx.json"); }
 function loadDmxPrefs() {
   try { if (fs.existsSync(dmxFile())) return JSON.parse(fs.readFileSync(dmxFile(), "utf8")); } catch {}
   return { output: config.DMX_OUTPUT, port: config.DMX_PORT };
@@ -129,7 +141,7 @@ let lastBlaize = { channels: {}, preset: null };
 // projector window. Not safety-critical (blackout still blanks the projector).
 let mapping = loadMapping();
 
-function mappingFile() { return path.join(__dirname, "..", "firebird.mapping.json"); }
+function mappingFile() { return dataPath("firebird.mapping.json"); }
 function loadMapping() {
   try {
     if (fs.existsSync(mappingFile())) return JSON.parse(fs.readFileSync(mappingFile(), "utf8"));
@@ -149,7 +161,7 @@ function pushMapping() { projectorWindow?.webContents.send("show:mapping", mappi
 let deck = loadDeck();
 let deckSaveTimer;
 
-function deckFile() { return path.join(__dirname, "..", "firebird.deck.json"); }
+function deckFile() { return dataPath("firebird.deck.json"); }
 function loadDeck() {
   try {
     if (fs.existsSync(deckFile())) {
@@ -234,7 +246,7 @@ async function captureProjector() {
   const target = (projectorWindow && !projectorWindow.isDestroyed()) ? projectorWindow : controlWindow;
   if (!target) return null;
   const image = await target.webContents.capturePage();
-  const dir = path.join(__dirname, "..", "captures");
+  const dir = dataPath("captures");
   try { fs.mkdirSync(dir, { recursive: true }); } catch {}
   const file = path.join(dir, `firebird-${Date.now()}.png`);
   fs.writeFileSync(file, image.toPNG());
@@ -569,6 +581,7 @@ function connectBlaize() {
   blaizeSocket.on("connect", () => {
     state.blaize.connected = true;
     blaizeSocket.setTimeout(0);
+    yieldProjectorToBlaize();
     flushBlaize(); // re-assert full desired state (incl. blackout) after reconnect
     broadcast();
   });
@@ -726,7 +739,7 @@ function startControlServer() {
 async function startTls(handle) {
   if (!config.CONTROL_TLS) return;
   try {
-    const cert = await tlsLib.ensureCert({ file: path.join(__dirname, "..", "firebird.tls.json"), hosts: tlsLib.localHosts() });
+    const cert = await tlsLib.ensureCert({ file: dataPath("firebird.tls.json"), hosts: tlsLib.localHosts() });
     tlsServer = https.createServer({ key: cert.key, cert: cert.cert }, handle);
     tlsServer.on("error", (error) => { console.error("[control] https error:", error.message); sendPhoneLinks(); });
     tlsServer.listen(config.CONTROL_TLS_PORT, config.CONTROL_BIND, () => {
@@ -763,7 +776,7 @@ function createWindows() {
 // The projector output is a frameless window the operator puts on the physical
 // projector's display. It is NOT safety-critical (blackout still blanks it via
 // projector.js), so all of this is setup/UX, not part of the output gate.
-function projectorFile() { return path.join(__dirname, "..", "firebird.projector.json"); }
+function projectorFile() { return dataPath("firebird.projector.json"); }
 function loadProjectorPrefs() {
   try { if (fs.existsSync(projectorFile())) return { displayId: null, fullscreen: null, ...JSON.parse(fs.readFileSync(projectorFile(), "utf8")) }; } catch {}
   return { displayId: null, fullscreen: null };
@@ -902,12 +915,38 @@ function openProjector(displayId) {
     projectorWindow.webContents.send("show:deck", deck);
     projectorWindow.webContents.send("projector:test", projectorTest);
   });
-  projectorWindow.on("closed", () => { projectorWindow = null; broadcastProjector(); });
+  projectorWindow.on("closed", () => {
+    projectorWindow = null;
+    if (!projectorClosingQuietly) projectorDismissed = true;
+    projectorClosingQuietly = false;
+    projectorAuto = false;
+    broadcastProjector();
+  });
   fitProjectorTo(projectorWindow, target, full);
   broadcastProjector();
 }
 
 function closeProjector() { if (projectorWindow && !projectorWindow.isDestroyed()) projectorWindow.close(); }
+
+// Fill the projector automatically: only on a real second screen (never over the
+// console), never while Blaize is connected (Blaize owns the projector then), and not
+// again after the operator closed it until a screen is plugged in.
+function autoOpenProjector() {
+  if (projectorWindow && !projectorWindow.isDestroyed()) return;
+  if (projectorDismissed || state.blaize.connected) return;
+  const target = projectorTarget();
+  if (!target || String(target.id) === String(screen.getPrimaryDisplay().id)) return;
+  openProjector();
+  projectorAuto = true;
+  // Keep the keyboard on the console (SPACE = blackout), not on the output window.
+  setTimeout(() => { if (controlWindow && !controlWindow.isDestroyed()) controlWindow.focus(); }, 200);
+}
+// Blaize connected: hand the projector to Blaize if Firebird only took it on its own.
+function yieldProjectorToBlaize() {
+  if (!projectorAuto || !projectorWindow || projectorWindow.isDestroyed()) return;
+  projectorClosingQuietly = true;
+  projectorWindow.close();
+}
 
 function toggleProjectorFullscreen() {
   const open = projectorWindow && !projectorWindow.isDestroyed();
@@ -953,8 +992,8 @@ function openArFilter() {
 
 // IPC from the operator console is trusted as the LOCAL operator.
 ipcMain.on("show:command", (_, patch) => dispatch({ ...patch, source: "local" }));
-ipcMain.on("projector:open", (_, displayId) => openProjector(displayId));
-ipcMain.on("projector:move", (_, displayId) => openProjector(displayId));
+ipcMain.on("projector:open", (_, displayId) => { projectorDismissed = false; projectorAuto = false; openProjector(displayId); });
+ipcMain.on("projector:move", (_, displayId) => { projectorAuto = false; openProjector(displayId); });
 ipcMain.on("projector:fullscreen", toggleProjectorFullscreen);
 ipcMain.on("projector:test", (_, kind) => {
   projectorTest = ["grid", "focus", "bars"].includes(kind) ? kind : "none";
@@ -1017,7 +1056,7 @@ ipcMain.on("ar:quad", (_, quad) => {
 });
 ipcMain.handle("show:save", async () => {
   const res = await dialog.showSaveDialog(controlWindow, {
-    title: "Save show", defaultPath: path.join(__dirname, "..", "shows", `${state.song || "show"}.json`),
+    title: "Save show", defaultPath: dataPath("shows", `${state.song || "show"}.json`),
     filters: [{ name: "Firebird Show", extensions: ["json"] }]
   });
   if (res.canceled || !res.filePath) return null;
@@ -1029,7 +1068,7 @@ ipcMain.handle("show:save", async () => {
 });
 ipcMain.handle("show:load", async () => {
   const res = await dialog.showOpenDialog(controlWindow, {
-    title: "Load show", properties: ["openFile"], filters: [{ name: "Firebird Show", extensions: ["json"] }]
+    title: "Load show", defaultPath: dataPath("shows"), properties: ["openFile"], filters: [{ name: "Firebird Show", extensions: ["json"] }]
   });
   if (res.canceled || !res.filePaths[0]) return null;
   try {
@@ -1053,11 +1092,14 @@ app.whenReady().then(() => {
   // Follow the hardware: when the projector is plugged in, unplugged, or its mode
   // changes, re-fit the output window (debounced — metrics-changed fires rapidly).
   let refitTimer;
-  const scheduleRefit = () => { clearTimeout(refitTimer); refitTimer = setTimeout(() => { refitProjector(); checkScreens(); }, 300); };
-  screen.on("display-added", scheduleRefit);
+  const scheduleRefit = () => { clearTimeout(refitTimer); refitTimer = setTimeout(() => { refitProjector(); autoOpenProjector(); checkScreens(); }, 300); };
+  // A screen was plugged in (or Windows switched to Extend): fill it again even if the
+  // operator closed the output earlier.
+  screen.on("display-added", () => { projectorDismissed = false; scheduleRefit(); });
   screen.on("display-removed", scheduleRefit);
   screen.on("display-metrics-changed", scheduleRefit);
   createWindows();
+  controlWindow.webContents.once("did-finish-load", autoOpenProjector);
   checkScreens();
   // A projector plugged in while Windows is in Duplicate fires no Electron event, so
   // while only one screen is visible, ask Windows again every few seconds. Backs off
